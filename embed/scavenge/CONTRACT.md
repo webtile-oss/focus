@@ -1,8 +1,10 @@
 # Webtile Scavenge: naming, packaging and pure-Go runtime contract
 
-Status: proposed contract, 2026-12-11. Joxo task 3539c22b. Owner of this file: the orchestrating session. Sections 1 to
-3 are decisions made by the orchestrator under the owner's delegation; each one says what was chosen and why, and can be
-vetoed. Section 4 holds measured numbers from this repository's harness (`gomlxbench/`), with workload and method.
+Status: contract, 2026-12-11. Joxo task 3539c22b. Owner of this file: the orchestrating session. Owner decisions taken
+on 2026-12-11 (Salman): one shared sidecar runtime (3.1), the models root under `~/.local/share` on every Unix (3.3),
+the Hugging Face namespace `webtile-oss` (1), Apache-2.0 for every size (1.2), and the Raspberry Pi 5 as the slowest
+hardware target (4). Everything else in sections 1 to 3 was chosen by the orchestrator under the owner's delegation and
+says why. Section 4 holds measured numbers from this repository's harness (`gomlxbench/`), with workload and method.
 
 Webtile Scavenge is the code embedding model trained in `embed/` (runs 1 and 2, see `PLAN.md` and `BUILD2.md`). Today it
 serves one consumer, the opt-in `symsearch.Scorer` of Webtile Focus. This contract fixes how the model is named, shipped,
@@ -15,7 +17,7 @@ product's standalone guarantee. Whether they should is the subject of `STUDY.md`
 | --- | --- | --- |
 | Display name | `Webtile Scavenge <N>M`, where N is the total parameter count in millions (embedding table included), rounded to the nearest integer | Webtile Scavenge 48M |
 | Slug (Hugging Face repository, directory, CLI value, manifest `name`) | `webtile-scavenge-<n>m`, lowercase | `webtile-scavenge-48m` |
-| Hugging Face namespace | `webtile-oss` (the same name as the public GitHub organisation). Not created yet. | `webtile-oss/webtile-scavenge-48m` |
+| Hugging Face namespace | `webtile-oss` (owner decision; the same name as the public GitHub organisation). Not created yet. | `webtile-oss/webtile-scavenge-48m` |
 | Version | Semantic version per slug, independent of every product version. See 1.1. | `1.0.0` |
 | Full reference | `<slug>@<version>` | `webtile-scavenge-48m@1.0.0` |
 | Training run | Recorded in the manifest and the model card, never in the name | `run2-20261210-full` |
@@ -51,7 +53,8 @@ the `vector_space_id` of its fp32 parent only if its measured cosine to the fp32
 ### 1.2 Licence and attribution
 
 - `webtile-scavenge-48m` is released under Apache-2.0, as its base model requires; the IBM notice is kept.
-- `webtile-scavenge-32m` is released under Apache-2.0 as well (its MIT base permits this), so the family has one licence.
+- `webtile-scavenge-32m` is released under Apache-2.0 as well (its MIT base permits this), so the family has one licence
+  (owner decision, 2026-12-11).
 - The model card lists every training source with its licence and commit: CornStack (Apache-2.0), the mined issue-to-symbol
   pairs, and the teacher models (owner decision of 2026-12-09, Option B, risk documented in `PLAN.md` revision 6).
 - Per owner decision D2 of 2026-12-10, the card carries the attribution list of the 15 MPL-2.0 repositories (repository
@@ -68,7 +71,7 @@ webtile-scavenge-48m/                 # Hugging Face repository, one git tag per
   tokenizer.json                      # Hugging Face tokenizers format (byte-level BPE for ModernBERT)
   config.json                         # transformers config of the encoder
   onnx/model.onnx                     # fp32, single file, no external data
-  onnx/model_int8.onnx                # dynamic int8, single file (only if section 4.3 allows it)
+  onnx/model_int8.onnx                # dynamic int8; not published in version 1 (section 4.4, item 2)
   model.safetensors                   # canonical weights for Python users; never read by the Go runtime
   modules.json, sentence_bert_config.json, 1_Pooling/config.json   # sentence-transformers loading
   README.md                           # model card
@@ -123,8 +126,8 @@ re-normalise. Allowed values of `d` are listed in the manifest.
 
 ### 3.1 One sidecar runtime, not three embedded runtimes
 
-**Chosen:** a fourth small binary, `webtile-scavenge`, is the only Webtile program that links the inference runtime and
-loads weights. Focus, Track and Search reach it through a thin client of about 200 lines that uses only the standard
+**Owner decision (2026-12-11):** a fourth small binary, `webtile-scavenge`, is the only Webtile program that links the
+inference runtime and loads weights. Focus, Track and Search reach it through a thin client of about 200 lines that uses only the standard
 library, the same way they already reach their own daemons.
 
 Why:
@@ -174,9 +177,9 @@ There is no `os.UserDataDir` in Go, and the three products disagree today: Focus
 `$XDG_DATA_HOME`, `%LOCALAPPDATA%`, or `~/.local/share` on every Unix including macOS (`internal/config/config.go`,
 `ResolveDataDir`).
 
-**Chosen:** the models root follows Track's existing data-directory rule, because Track is the only product that already
-has a data directory and weights are data, not cache (an OS cache cleaner must not delete a 50 to 200 MB download that an
-index depends on).
+**Owner decision (2026-12-11):** the models root follows Track's existing data-directory rule, because Track is the only
+product that already has a data directory and weights are data, not cache (an OS cache cleaner must not delete a 50 to
+200 MB download that an index depends on). On macOS this is `~/.local/share/webtile/models`, not `~/Library`.
 
 1. `WEBTILE_MODELS_DIR`, if set to an absolute path.
 2. Else `$XDG_DATA_HOME/webtile/models`, if `XDG_DATA_HOME` is set to an absolute path.
@@ -217,4 +220,80 @@ small, and the sidecar caps calls at 64 texts; section 4 measures whether that i
 
 ## 4. Measured cost on CPU (pure Go)
 
-RESULTS_PLACEHOLDER
+All numbers in this section were measured on 2026-12-11 by lane M (brief executed by a Haiku 5.5 worker, analysed by the
+orchestrator). Raw records: `results/gomlx-darwin-arm64.jsonl` (per-workload timings),
+`results/gomlx-darwin-arm64-time.jsonl` (exit status, wall time, peak memory), `results/parity.json`,
+`results/artifacts.json` (model files with SHA-256), `results/binary-sizes.json`, `results/env.json`.
+
+### 4.1 Method
+
+- **Machine:** Apple M4 (4 performance and 6 efficiency cores, FEAT_SME2), 16 GB, macOS 26.5.2, Go 1.27.2.
+- **Runtime:** hugot v0.9.0 pure-Go session (gomlx v0.28.39, compute v0.1.33, onnx-gomlx v0.5.36), `CGO_ENABLED=0`,
+  `-trimpath -ldflags='-s -w'`. Two builds of the same harness (`gomlxbench/`): standard, and with `GOEXPERIMENT=simd`.
+- **Models:**
+  - `granite-small-r2`: `onnx-community/granite-embedding-small-english-r2-ONNX` @ `1dc7835b`, the run 2 base (48M).
+  - `ettin-32m-body`: the ONNX file of `cross-encoder/ettin-reranker-32m-v1` @ `b33e5ceb`. It is used for timing only:
+    it is the ettin-encoder-32m body with a reranking head, the closest available export of the 32M candidate.
+  - fp32 and the published dynamic-int8 file of each.
+- **Workloads** (`gomlxbench/workload.json`):
+  - `queries`: 8 short queries (9 to 14 tokens), one call each.
+  - `errors`: 4 error messages, one call each.
+  - `symbols`: 32 Focus function texts (path, kind, name, first 600 bytes of source; 29 to 209 tokens in the 8
+    counted), one call of 32.
+  - `rerank`: one query plus 60 spec paragraphs (title and snippet, at most 400 characters), in two calls of 30, plus 60
+    cosines.
+- **Rounds:** 2 untimed warm-up rounds, then 10 timed rounds; p50 and p95 by nearest rank. Memory is the resident set
+  read with `ps` just after load and at the end, and the peak from `/usr/bin/time -l`. One benchmark process at a time.
+
+### 4.2 Latency and memory (fp32, `GOEXPERIMENT=simd`, `GOMAXPROCS=10` unless stated)
+
+| Model and build | Query p50 / p95 | Error p50 / p95 | 32 symbols p50 | Rerank 60 p50 / p95 | RSS after load | RSS at end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| granite-small-r2 | 10.0 / 10.8 ms | 9.6 / 22.1 ms | 533 ms (60 per s) | 863 / 911 ms | 249 MB | 2,104 MB |
+| granite-small-r2, 4 threads | 10.0 / 10.6 ms | 9.3 / 11.6 ms | 756 ms | 1,105 / 1,120 ms | 248 MB | 1,968 MB |
+| granite-small-r2, standard build | 17.9 / 21.0 ms | 48.8 / 93.7 ms | 7,004 ms | 10,676 / 11,023 ms | 248 MB | 1,973 MB |
+| granite-small-r2, int8 | 27.4 / 33.5 ms | 82.6 / 161.0 ms | 12,748 ms | 19,227 / 19,385 ms | 116 MB | 2,697 MB |
+| ettin-32m-body | 4.1 / 4.3 ms | 4.9 / 7.8 ms | 331 ms (97 per s) | 571 / 589 ms | 430 MB | 1,479 MB |
+| ettin-32m-body, 4 threads | 4.1 / 4.3 ms | 4.8 / 7.0 ms | 409 ms | 710 / 719 ms | 429 MB | 1,413 MB |
+| ettin-32m-body, int8 | 16.0 / 20.1 ms | 37.3 / 73.3 ms | 6,015 ms | 8,975 / 9,340 ms | 144 MB | 2,112 MB |
+
+Load time was 61 to 109 ms in every run. Binary sizes: harness 19.7 MB (standard) and 22.8 MB (simd), against 10.5 MB
+for `webtile-focus` built the same way.
+
+### 4.3 Parity with onnxruntime
+
+The same 16 texts were encoded by the Go runtime and by onnxruntime 1.32.0 (tokenizers 0.23.3) in Python (`gomlxbench/reference.py`), both
+mean-pooling `last_hidden_state` (this measures the runtime, not granite's own CLS pooling):
+
+- Go fp32 against onnxruntime fp32: cosine 1.000000 on all 8 queries; 0.9898 to 0.9995 on the 8 code texts (mean over
+  all 16: 0.9983). The drift appears only on code texts and grows with length; the cause is not established (a
+  tokenizer difference on code whitespace is the first suspect; lane M2 compares token ids).
+- Go int8 against Go fp32: 0.9916 to 0.9978 (mean 0.9952).
+
+### 4.4 What the measurements fix in this contract
+
+1. **Release builds of `webtile-scavenge` use `GOEXPERIMENT=simd`.** It cut batch encoding by a factor of 13 (symbols
+   7,004 to 533 ms; rerank 10,676 to 863 ms) and query latency by 1.8. Because it is a Go experiment, the sidecar's Go
+   version is pinned, and `webtile-scavenge doctor` reports a warning when `debug.ReadBuildInfo` does not list
+   `GOEXPERIMENT=simd` among the build settings (the harness recorded it there).
+2. **Version 1 publishes fp32 only.** In this runtime the dynamic-int8 files were 2.7 to 24 times slower and used more
+   memory at the end of the run (2.7 GB against 2.1 GB for granite). `onnx/model_int8.onnx` is not published until a
+   runtime with an int8 fast path is measured faster than fp32.
+3. **Memory is bounded by the sidecar, not by the library.** Resident memory grew from about 250 MB after load to about
+   2 GB by the end of every granite run. hugot's Go session turns shape bucketing off and leaves the compiled-graph cache
+   unbounded (`backends/model_gomlx.go`, `getCacheAndBucketSizes`), so each new batch and sequence-length shape adds a
+   compiled graph; that is the likely cause, not yet proven. The sidecar therefore pads to fixed buckets (sequence 16,
+   32, 64, 128, 256, 512; batch 1 and 32) with a capped cache, and lane M2 measures the resulting memory. No RAM budget
+   is promised until that number exists.
+4. **Exports must end in the pooled embedding.** The community ONNX export of `ettin-encoder-32m` exposes only the
+   masked-language-model head (`logits`, 50,368 values per token). All ten runs with it were stopped by the memory guard
+   at 6.0 to 8.6 GB. Section 2.1 rule 1 (one rank-2 `sentence_embedding` output) is therefore a hard requirement, and
+   `webtile-scavenge` refuses an ONNX file whose outputs differ from the manifest.
+5. **One runtime produces every stored vector.** Because the Go runtime and onnxruntime differ by up to 0.01 in cosine
+   on code text, stored vectors (Focus symbols, Track cards) are always produced by the sidecar that encodes the queries,
+   never imported from a Python build.
+6. **Against the hardware bar.** On this M4 both G5 limits of `STUDY.md` hold: Track query p95 10.8 ms (limit 50 ms) and
+   reranking 60 results 911 ms p95 for granite and 589 ms for the 32M body (limit 1 s). The owner's bar is a Raspberry Pi
+   5, which has not been measured, so this is not a pass.
+
+GPU_RESULTS_PLACEHOLDER

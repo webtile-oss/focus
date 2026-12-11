@@ -12,7 +12,9 @@ HOME = os.path.expanduser("~")
 LANE = os.path.join(HOME, ".local/state/pi/tmp/scavenge/laneM")
 OUT = os.path.join(LANE, "out")
 RES = os.path.join(HOME, "Documents/GitHub/worktrees/focus/scavenge/embed/scavenge/results")
-MODELS = ["granite-small-r2", "ettin-32m"]
+MODELS = ["granite-small-r2", "ettin-32m", "ettin-32m-body"]
+# reranker: no vector dump, reference or parity
+NOT_EMBEDDING = {"ettin-32m-body": "reranker model, not an embedding model: vector dumps, reference.py and parity skipped"}
 
 
 def load(path):
@@ -43,6 +45,15 @@ def dims(vectors):
 
 
 def compare_model(model):
+    if model in NOT_EMBEDDING:
+        reason = NOT_EMBEDDING[model]
+        return {
+            "go_fp32_vs_ref_fp32": None,
+            "go_fp32_vs_ref_fp32_reason": reason,
+            "go_int8_vs_go_fp32": None,
+            "go_int8_vs_go_fp32_reason": reason,
+            "dims": None,
+        }
     go32, go32_reason = load(os.path.join(OUT, f"vectors-{model}-fp32.json"))
     go8, go8_reason = load(os.path.join(OUT, f"vectors-{model}-int8.json"))
     ref, ref_reason = load(os.path.join(OUT, f"ref-{model}.json"))

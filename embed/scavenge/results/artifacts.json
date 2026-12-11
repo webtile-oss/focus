@@ -143,5 +143,113 @@
     "http_status": 200,
     "bytes": 36353280,
     "sha256": "f0c2bab7757383c2419091338b4bd08dfab6cf123604675a8c1d25e2f93b755d"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "config.json",
+    "saved_as": "config.json",
+    "http_status": 200,
+    "bytes": 1730,
+    "sha256": "a851a8c90dda8258ab60841d26cd68b69ce2e7950cf26cf7e61c8d30f9487cb9"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "tokenizer.json",
+    "saved_as": "tokenizer.json",
+    "http_status": 200,
+    "bytes": 3583327,
+    "sha256": "28c5e078e4c52aa37cf0e6de1a212878f3dbd58dd1c70466298efe0b6b86db35"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "tokenizer_config.json",
+    "saved_as": "tokenizer_config.json",
+    "http_status": 200,
+    "bytes": 488,
+    "sha256": "2b85302525d8c528a9e1fbaea2733472bd00d4755eae881441c8c52b90e2d600"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "onnx/model.onnx",
+    "saved_as": "model.onnx",
+    "http_status": 200,
+    "bytes": 127737036,
+    "sha256": "31061d9f54e8303f5d95cf3433dcf99f50d5f6de283c3b8357452be8c824142f",
+    "onnx_io": {
+      "inputs": [
+        {
+          "name": "input_ids",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        },
+        {
+          "name": "attention_mask",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "last_hidden_state",
+          "shape": [
+            "batch_size",
+            "sequence_length",
+            384
+          ]
+        }
+      ],
+      "external_data_initializers": 0
+    }
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "onnx/model_qint8_arm64.onnx",
+    "saved_as": "model_quantized.onnx",
+    "http_status": 200,
+    "bytes": 32416083,
+    "sha256": "92cdd69ba25685f50b13663f83724d6e8cc77344bb7c0441a26a428564b1c2f6",
+    "onnx_io": {
+      "inputs": [
+        {
+          "name": "input_ids",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        },
+        {
+          "name": "attention_mask",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "last_hidden_state",
+          "shape": [
+            "batch_size",
+            "sequence_length",
+            384
+          ]
+        }
+      ],
+      "external_data_initializers": 0
+    }
   }
 ]

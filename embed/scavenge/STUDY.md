@@ -10,7 +10,25 @@ model configs; **[D]** design inference, not a measured fact.
 
 ## 1. Answer
 
-SUMMARY_PLACEHOLDER
+**Not yet one model for all three, and no multi-task training now.** The evidence supports a staged path:
+
+1. **Focus first.** The run 2 model (if it passes the owner's ship bar, decision D1) is Webtile Scavenge's first release.
+   Nothing here argues for changing run 2.
+2. **Track is the strongest second consumer, zero-shot first.** Track's issue-style queries are the same distribution
+   run 2 trains on, and Track's own tiers leave a large lexical gap: in the pilot, issue titles find the right card
+   first 26% of the time against 51% for PR titles of the same fixes [M]. The run 2 model should be tried as an opt-in
+   gap-filling Tier 3b with a calibrated silence threshold before any Track-specific training (section 4).
+3. **Search needs its benchmark and a working web lane before any choice.** Its candidates are documentation prose and
+   snippets, unlike Focus and Track, and a cross-encoder costs about the same as a bi-encoder on its stored-nothing pools
+   (section 2.1). The pilot could not label anything: DuckDuckGo blocked every query from this Mac, and no pool held the
+   exact page an accepted answer linked [M]. SearchBench decides between the Scavenge bi-encoder and a 32M cross-encoder.
+4. **Multi-task run 3 only by the gates of section 7.** It needs run 2's results, both benchmarks, measured headroom,
+   a zero-shot shortfall, and a measured Raspberry Pi 5. None of these exist today.
+
+**Runtime: settled.** One sidecar (`webtile-scavenge`) loads the model once; the products stay cgo-free and keep their
+zero-inference defaults (owner decision, `CONTRACT.md` 3.1). On the M4 the pure-Go runtime is fast enough for both
+products' limits (query p95 10.8 ms; reranking 60 results 911 ms with the 48M model) [M]. The bar is a Raspberry Pi 5,
+which no one has measured.
 
 ## 2. What each product would ask of the model
 
@@ -109,7 +127,21 @@ no silent contradictions.
 
 ## 5. Search: cost of the reranker seam
 
-SEARCH_COST_PLACEHOLDER
+Measured on the Apple M4 with the pure-Go runtime and the `simd` build [M] (`CONTRACT.md` 4.2): encoding one query plus
+60 candidates of at most 400 characters took 863 ms (p50) with the 48M model and 571 ms with the 32M body. That is about
+14 ms and 9.5 ms per candidate; the cost is linear in the pool size, so a pool of 20 costs about 290 ms and 190 ms [A].
+In the Search pilot the median candidate text was 213 characters, about half the workload's cap, so real pools would
+cost less [M] (`BENCHES.md` 2.7).
+
+A cross-encoder of the same body encodes N pairs of query plus candidate instead of one query plus N candidates. With
+the token counts of section 2.1, that is about 15% more work [A], so the 32M cross-encoder would land near 650 ms for 60
+candidates on this machine. Not measured as a pair model.
+
+Against Search's own costs: the Search pilot's queries took 800 ms of wall time at the median (640 ms minimum, 1,334 ms
+at p90, 2,296 ms maximum; standalone mode, so this includes process start), mostly network
+(`results/pilot-search/search-runs.jsonl`). Reranking a full pool roughly doubles that on the M4; on a
+Raspberry Pi 5 it is unmeasured and likely several times slower [D]. A pool cap (for example the top 20 by RRF) keeps
+the cost bounded wherever the hardware is slow.
 
 ## 6. Shared weights across standalone binaries
 
@@ -139,8 +171,9 @@ and within 2 points of the reference cross-encoder for Search) gets the run 2 we
 multi-task training.
 
 **G5. The cost fits the hardware.** Measured with the pure-Go runtime of `CONTRACT.md`: Track query encoding p95 within
-50 ms and Search reranking of its candidate count within 1 s, on the slowest target the owner names (a Raspberry Pi 5 if
-that remains a target; it is not measured yet). A product that fails G5 at every candidate size is dropped.
+50 ms and Search reranking of its candidate count within 1 s, on a Raspberry Pi 5 (the slowest target, owner decision of
+2026-12-11). No Pi has been measured yet, so G5 cannot pass until one is; the Apple M4 numbers in `CONTRACT.md` section
+4 are an upper bound, not a substitute. A product that fails G5 at every candidate size is dropped.
 
 **Go** if G1 to G3 hold and G4 fails for at least one product that passes G5. Train the cells of `BENCHES.md` 3.3 for
 that product only.
