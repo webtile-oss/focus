@@ -1,0 +1,56 @@
+{
+  "task": "SyntheticText2SQL",
+  "dataset": "CoIR-Retrieval/synthetic-text2sql",
+  "revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+  "seed": 20261211,
+  "target_ratio": 18.0911,
+  "target_ratio_source": "MTEB test split: 105851 corpus documents (the whole shared corpus, as mteb loads it) / 5851 test queries",
+  "source": "held out max(5% of 94165 decontaminated train queries, 500) = 4709",
+  "rows_in": 4709,
+  "pairs_removed": 0,
+  "note_decontam": "drawn from train pairs that already passed the test-side check",
+  "queries": 4709,
+  "positives": 4709,
+  "distractors": 80482,
+  "corpus": 85191,
+  "ratio_reached": 18.0911,
+  "corpus_target": 85191,
+  "distractor_pool": 89207,
+  "distractor_source": "random sample of the remaining training positives (owner decision, option A): the student trains on these documents as positives of other queries, exactly as the MTEB test corpus contains every train document as a distractor",
+  "distractor_overlap": {
+    "queries": {
+      "checked": 4709,
+      "any_match": 0,
+      "same_task_other_doc": 0,
+      "other_task_corpus": 0,
+      "by_test_task": {}
+    },
+    "docs": {
+      "checked": 4709,
+      "any_match": 123,
+      "same_task_other_doc": 123,
+      "other_task_corpus": 0,
+      "by_test_task": {
+        "SyntheticText2SQL": 123
+      }
+    }
+  },
+  "train_removed_for_validation_overlap": {
+    "pairs_before": 89456,
+    "queries": {
+      "exact_hits": 2,
+      "minhash_only_hits": 102
+    },
+    "docs": {
+      "exact_hits": 89,
+      "minhash_only_hits": 63
+    },
+    "pairs_removed": 249
+  },
+  "files": {
+    "queries": 4709,
+    "corpus": 85191,
+    "qrels": 4709
+  },
+  "query_ids": "query_ids.txt"
+}

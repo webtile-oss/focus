@@ -1,0 +1,84 @@
+{
+  "task": "CodeTransOceanDL",
+  "dataset": "CoIR-Retrieval/codetrans-dl",
+  "revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+  "seed": 20261211,
+  "target_ratio": 4.5333,
+  "target_ratio_source": "MTEB test split: 816 corpus documents (the whole shared corpus, as mteb loads it) / 180 test queries",
+  "source": "upstream 'valid' split",
+  "rows_in": 72,
+  "query_check": {
+    "checked": 72,
+    "exact_hits": 0,
+    "minhash_only_hits": 0,
+    "hits_mteb_test_query": 0,
+    "hits_mteb_test_positive": 0,
+    "hits_focusbench_dev": 0,
+    "hits_focusbench_devlarge": 0,
+    "hits_focusbench_test": 0
+  },
+  "doc_check": {
+    "checked": 72,
+    "exact_hits": 0,
+    "minhash_only_hits": 0,
+    "hits_mteb_test_query": 0,
+    "hits_mteb_test_positive": 0,
+    "hits_focusbench_dev": 0,
+    "hits_focusbench_devlarge": 0,
+    "hits_focusbench_test": 0
+  },
+  "pairs_removed": 0,
+  "pairs_removed_by_source": {
+    "mteb_test_query": 0,
+    "mteb_test_positive": 0,
+    "focusbench_dev": 0,
+    "focusbench_devlarge": 0,
+    "focusbench_test": 0
+  },
+  "queries": 72,
+  "positives": 72,
+  "distractors": 254,
+  "corpus": 326,
+  "ratio_reached": 4.5278,
+  "corpus_target": 326,
+  "distractor_pool": 564,
+  "distractor_source": "random sample of the remaining training positives (owner decision, option A): the student trains on these documents as positives of other queries, exactly as the MTEB test corpus contains every train document as a distractor",
+  "distractor_overlap": {
+    "queries": {
+      "checked": 72,
+      "any_match": 32,
+      "same_task_other_doc": 32,
+      "other_task_corpus": 0,
+      "by_test_task": {
+        "CodeTransOceanDL": 32
+      }
+    },
+    "docs": {
+      "checked": 72,
+      "any_match": 72,
+      "same_task_other_doc": 72,
+      "other_task_corpus": 0,
+      "by_test_task": {
+        "CodeTransOceanDL": 72
+      }
+    }
+  },
+  "train_removed_for_validation_overlap": {
+    "pairs_before": 564,
+    "queries": {
+      "exact_hits": 0,
+      "minhash_only_hits": 0
+    },
+    "docs": {
+      "exact_hits": 0,
+      "minhash_only_hits": 0
+    },
+    "pairs_removed": 0
+  },
+  "files": {
+    "queries": 72,
+    "corpus": 326,
+    "qrels": 72
+  },
+  "query_ids": "query_ids.txt"
+}
