@@ -20,6 +20,7 @@ import argparse
 import datetime as dt
 import hashlib
 import importlib.metadata as md
+import inspect
 import json
 import os
 import sys
@@ -92,6 +93,8 @@ def _build_mteb_wrapper(encoder: Any, name: str, revision: str, batch_size: int)
     from mteb.models.model_meta import ModelMeta, ScoringFunction
     from mteb.types import PromptType
 
+    encode_params = inspect.signature(encoder.encode).parameters
+
     class _WrappedEncoder(AbsEncoder):
         def __init__(self) -> None:
             self.mteb_model_meta = ModelMeta(
@@ -135,7 +138,9 @@ def _build_mteb_wrapper(encoder: Any, name: str, revision: str, batch_size: int)
             # Length-sort for fast dynamic padding, then restore original order.
             order = sorted(range(len(sentences)), key=lambda i: len(sentences[i]))
             ordered_texts = [sentences[i] for i in order]
-            embs = encoder.encode(ordered_texts, batch_size=bs, is_query=is_query)
+            # Encoders that take a task name (LocalStudentEncoder) apply their per-task query prompt.
+            task_kw = {"task_name": task_metadata.name} if "task_name" in encode_params else {}
+            embs = encoder.encode(ordered_texts, batch_size=bs, is_query=is_query, **task_kw)
             out = np.empty_like(embs)
             out[order] = embs
             return out

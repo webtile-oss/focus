@@ -379,6 +379,13 @@ class LocalStudentEncoder:
         self.pooling = self.meta.get("pooling", "mean")
         if self.pooling not in ("mean", "cls"):
             raise ValueError(f"{model_dir}: unsupported pooling {self.pooling!r}")
+        # Run-3 exports (embed/train3) record the prompts the student trained with; run-2 exports have
+        # none, so they keep encoding raw text. query_by_family is keyed by family name; MTEB families are
+        # named after their MTEB task so the per-task query prompt applies when the wrapper passes the task.
+        prompts = self.meta.get("prompts") or {}
+        self.query_prompt = str(prompts.get("query") or "")
+        self.document_prompt = str(prompts.get("document") or "")
+        self.query_prompt_by_task = dict(prompts.get("query_by_family") or {})
         self.proj_w = None
         self.proj_b = None
         proj_path = model_dir / "projection.safetensors"
@@ -388,10 +395,18 @@ class LocalStudentEncoder:
             if "bias" in st:
                 self.proj_b = st["bias"].to(device=self.device, dtype=self.dtype)
 
-    def encode(self, texts: list[str], batch_size: int = 128, is_query: bool = False) -> np.ndarray:
+    def encode(
+        self, texts: list[str], batch_size: int = 128, is_query: bool = False, task_name: str | None = None
+    ) -> np.ndarray:
         import torch
         import torch.nn.functional as F
 
+        if is_query:
+            prefix = self.query_prompt_by_task.get(task_name or "", self.query_prompt)
+        else:
+            prefix = self.document_prompt
+        if prefix:
+            texts = [prefix + t for t in texts]
         max_len = self.max_length
         outs: list[np.ndarray] = []
         spans = token_budget_spans(self.tokenizer, texts, max_len, batch_size, self.token_budget)
