@@ -1,0 +1,94 @@
+{"set": "open", "query": "Hindi locale cannot parse its own noon and midnight labels with `bbbb`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "zh-CN: parse cannot read morning and nighttime labels produced by format", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Turkish locale: parse rejects noon formatted by date-fns", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "`parse accepts out-of-range timezone offsets such as +99:00 and +05:60`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "`parse accepts ISO week 53 in years that only have 52 ISO weeks`", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "`parseISO accepts invalid timezone offsets such as +24:00 and +99:00`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "es locale: parse() can't read \"sábado\", \"sáb\" or \"sá\"", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Avoid formatting dates to calculate the fixed UTC offset", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Testing date-fns against an independent model: possible bugs and questions about intended behavior", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Support `exactOptionalPropertyTypes` in options types", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Problem in format documentation", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "formatDistanceStrict / formatDistanceToNowStrict return \"60 seconds\", \"60 minutes\" and \"24 hours\" instead of promoting to the next unit when rounding", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "parse shifts explicit UTC timestamps during a local DST gap", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Negative fractional month amounts can subtract an extra month", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "docs: ContextDate is not found", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Will you go on a date with me?", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Temporal calculations use the host time zone for UTCDate", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Fractional hour steps can cause an infinite loop", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "tzOffset accepts malformed UTC offsets in its manual fallback", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Support firstWeekContainsDate values other than 1 and 4", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "`addDays` produces an unexpected date when `amount` is a string", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Unable to parse date with locale zh-CN when value is any date in October", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Warning messages are practically unreadable due to contrast problems", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "en-US: parsing narrow noon \"n\" (bbbbb) silently yields 00:00 instead of 12:00", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "zh-CN cannot parse its own formatted quarter: localize produces 季 forms but match expects 刻 forms", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Breaking change in version 4.3.0", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "fromUnixTime docs still say decimal values are discarded", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add Malagasy language support", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Bad link in content", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add Kyrgyz (ky) locale support", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "[FR]: Make `date` argument optional in `format` (default to today)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Transpose function not behaving as documentation states", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "This line makes my custom Date uncompatible with date-fns", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Problem with transpose function while running jest's fake timers.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "`intervalToDuration` produces negative hours/minutes despite `end` after `start`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Problem in closestIndexTo documentation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "TZDate return Invalid Date in Firefox 147", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add Uzbek (uz) locale with full month names (Yanvar, Fevral, …)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Format Distance does not include nummber of hours/mins/seconds when the hour/min/sec is 1", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "date-fns.org is down", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Problem in `intervalToDuration` documentation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Provide own `new Date()` function to fix DX", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Problem with parseISO function", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "Support bigint values for timestamp", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "DST issue on time change with TZDate", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "eachHourOfInterval issues during DST", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "x timezone tokens incorrectly accept Z", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "\"preprocessor\" undefined", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature_request:  Implement Business Hours Calculation Utilities", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Missing DST + roundingMethod edge-case tests for differenceInWeeks", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Compress middleware: matchAcceptEncoding uses substring match and ignores q=0", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "RouteHeaders can choose different matching handlers for identical requests", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Subdomain example in route_headers.go not working", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Undefined Route Request Leads to Infinite Loop in route matching", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Brotli compression not working ```", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.Walk missing routes Similarly to https://github.com/go-chi/chi/issues/750, I'm trying to use chi.Walk() to get a report of all routes", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Logger: defaultLogEntry.Panic() does not respect 'NoColor' of DefaultLogFormatter", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Logger: defaultLogEntry.Panic() does not respect 'NoColor' of DefaultLogFormatter", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Compress should by default compress `text/xml`, `application/xml`,  and arguably `text/*`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Feature: on Go 1.23+, fill `(*http.Request).Pattern` with RoutePattern data", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "httpFancyWriter.ReadFrom double-counts BytesWritten when Tee is set", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.Walk no longer sees routes with custom HTTP methods", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.RouteContext(r.Context()).RoutePattern() returns \"\" with a route like this", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "httptest.ResponseRecorder incompatible with Logger in chi v1.5.2+ (including v5.0.2)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Possible regression in 1.5.2: middleware got instantiated and invoked twice", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Empty path param always passes regexp validation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Throttle Middleware Routing issue Apologies for vague title, I'm not quite sure how to phrase it", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Mux.With does not copy custom handlers", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`bash-completions` package is actually `bash-completion`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "BUG: Panic when given --usage .", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`[arg(value=…)]` parameter ignores argument forwarded via dependency (regression in 1.54.0)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "just autocomplete with modules is now broken", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "What are `?` parameters? This may be a typo", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`[arg]` pattern anchoring method is too issue-prone", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Expected behavior of `env('FOO') || 'DEFAULT_VALUE'`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Docs for working-directory attribute have incorrect syntax", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Rust 1.83 warnings With Rust/Cargo 1.83.0, installing `just` master produces this warning -", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Warning when compiling with Rust 1.80", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Wrong number of arguments error incorrectly says functions take zero arguments", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Documentation: Relative path issue with `justfile_directory()`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`unexport` is not backwards-compatible Was playing with the new `unexport` syntax for `vim-just` and found some weird-looking backwards-incompatible behavior:", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "1.27.0 broke completion when using alias", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Recipe listing has wrong indentation when nested modules are used", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Install curl command does not work with 1.23.0", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Justfile in this repository contains an invalid shebang", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "[docs] Links not working in just book", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Install script is no longer working", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "absolute_path is not relative to invocation directory", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "dotenv-load seems to default to false, documentation disagrees", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Typo in README? The experpt from [README](https://github.com/casey/just#environment-variables-1)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "status_error and exit_status tests fail on Alpine Linux / musl", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Bad error message for cyclical variable declarations", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Changelog mentions 2020 instead of 2021", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "crash when trying to access invalid sub-command", "status": "none", "returned_count": 0, "exit_code": 0}

@@ -1,0 +1,281 @@
+{
+  "field_paths": {
+    "signature.error_pattern": "card.signature.error_pattern",
+    "signature.diag_code": "card.signature.diag_code",
+    "signature.symbols": "card.signature.symbols",
+    "signature.files": "card.signature.files",
+    "signature.category": "card.signature.category",
+    "provenance.fix_commit": "card.provenance.fix_commit",
+    "root_cause": "card.root_cause",
+    "dead_ends": "card.dead_ends",
+    "fix_pattern": "card.fix_pattern",
+    "verify.confirm": "card.verify.confirm"
+  },
+  "non_empty_rule": "string: strip() non-empty; list: at least one element; missing key: empty",
+  "repositories": {
+    "chi": {
+      "total_cards": 88,
+      "counts_by_tier": {
+        "mined": 88
+      },
+      "counts_by_source": {
+        "git_mine": 88
+      },
+      "non_empty_share": {
+        "signature.error_pattern": {
+          "key_present": 88,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "signature.diag_code": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "signature.symbols": {
+          "key_present": 77,
+          "non_empty": 77,
+          "share": 0.875
+        },
+        "signature.files": {
+          "key_present": 88,
+          "non_empty": 88,
+          "share": 1.0
+        },
+        "signature.category": {
+          "key_present": 88,
+          "non_empty": 88,
+          "share": 1.0
+        },
+        "provenance.fix_commit": {
+          "key_present": 88,
+          "non_empty": 88,
+          "share": 1.0
+        },
+        "root_cause": {
+          "key_present": 88,
+          "non_empty": 88,
+          "share": 1.0
+        },
+        "dead_ends": {
+          "key_present": 1,
+          "non_empty": 1,
+          "share": 0.011363636363636364
+        },
+        "fix_pattern": {
+          "key_present": 88,
+          "non_empty": 88,
+          "share": 1.0
+        },
+        "verify.confirm": {
+          "key_present": 51,
+          "non_empty": 51,
+          "share": 0.5795454545454546
+        }
+      },
+      "combined_length_chars": {
+        "expression": "len(title + signature.error_pattern + root_cause + fix_pattern)",
+        "p50": 229.0,
+        "p90": 389.2,
+        "percentile_method": "linear interpolation between closest ranks"
+      }
+    },
+    "typer": {
+      "total_cards": 0,
+      "counts_by_tier": {},
+      "counts_by_source": {},
+      "non_empty_share": {
+        "signature.error_pattern": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "signature.diag_code": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "signature.symbols": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "signature.files": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "signature.category": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "provenance.fix_commit": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "root_cause": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "dead_ends": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "fix_pattern": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        },
+        "verify.confirm": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": null
+        }
+      },
+      "combined_length_chars": {
+        "expression": "len(title + signature.error_pattern + root_cause + fix_pattern)",
+        "p50": null,
+        "p90": null,
+        "percentile_method": "linear interpolation between closest ranks"
+      }
+    },
+    "date-fns": {
+      "total_cards": 398,
+      "counts_by_tier": {
+        "mined": 398
+      },
+      "counts_by_source": {
+        "git_mine": 398
+      },
+      "non_empty_share": {
+        "signature.error_pattern": {
+          "key_present": 398,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "signature.diag_code": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "signature.symbols": {
+          "key_present": 107,
+          "non_empty": 107,
+          "share": 0.26884422110552764
+        },
+        "signature.files": {
+          "key_present": 398,
+          "non_empty": 398,
+          "share": 1.0
+        },
+        "signature.category": {
+          "key_present": 398,
+          "non_empty": 398,
+          "share": 1.0
+        },
+        "provenance.fix_commit": {
+          "key_present": 398,
+          "non_empty": 398,
+          "share": 1.0
+        },
+        "root_cause": {
+          "key_present": 398,
+          "non_empty": 398,
+          "share": 1.0
+        },
+        "dead_ends": {
+          "key_present": 5,
+          "non_empty": 5,
+          "share": 0.01256281407035176
+        },
+        "fix_pattern": {
+          "key_present": 398,
+          "non_empty": 398,
+          "share": 1.0
+        },
+        "verify.confirm": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": 0.0
+        }
+      },
+      "combined_length_chars": {
+        "expression": "len(title + signature.error_pattern + root_cause + fix_pattern)",
+        "p50": 220.5,
+        "p90": 431.20000000000005,
+        "percentile_method": "linear interpolation between closest ranks"
+      }
+    },
+    "just": {
+      "total_cards": 169,
+      "counts_by_tier": {
+        "mined": 169
+      },
+      "counts_by_source": {
+        "git_mine": 169
+      },
+      "non_empty_share": {
+        "signature.error_pattern": {
+          "key_present": 169,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "signature.diag_code": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "signature.symbols": {
+          "key_present": 59,
+          "non_empty": 59,
+          "share": 0.34911242603550297
+        },
+        "signature.files": {
+          "key_present": 169,
+          "non_empty": 169,
+          "share": 1.0
+        },
+        "signature.category": {
+          "key_present": 169,
+          "non_empty": 169,
+          "share": 1.0
+        },
+        "provenance.fix_commit": {
+          "key_present": 169,
+          "non_empty": 169,
+          "share": 1.0
+        },
+        "root_cause": {
+          "key_present": 169,
+          "non_empty": 169,
+          "share": 1.0
+        },
+        "dead_ends": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": 0.0
+        },
+        "fix_pattern": {
+          "key_present": 169,
+          "non_empty": 169,
+          "share": 1.0
+        },
+        "verify.confirm": {
+          "key_present": 0,
+          "non_empty": 0,
+          "share": 0.0
+        }
+      },
+      "combined_length_chars": {
+        "expression": "len(title + signature.error_pattern + root_cause + fix_pattern)",
+        "p50": 182.0,
+        "p90": 342.40000000000003,
+        "percentile_method": "linear interpolation between closest ranks"
+      }
+    }
+  }
+}

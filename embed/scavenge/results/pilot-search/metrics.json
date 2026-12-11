@@ -1,0 +1,207 @@
+{
+  "fields": {
+    "result_list": "results (list of result items, returned order)",
+    "result_status": "status",
+    "engine_status_list": "engines",
+    "engine_status_fields": "engines[].engine, engines[].status",
+    "candidate_url": "results[].url",
+    "candidate_title": "results[].title",
+    "candidate_snippet": "results[].snippet",
+    "candidate_engines": "results[].sources[].engine (each candidate counted once per engine)",
+    "pool": "results after removing candidates whose canonical URL starts with https://stackoverflow.com/questions/<question_id>",
+    "rank_definition": "1-based position within the pool",
+    "candidate_text_length": "len(title + ' ' + snippet) over pool candidates",
+    "percentile_method": "linear interpolation over sorted values"
+  },
+  "overall": {
+    "queries": 50,
+    "mean_ndcg_at_10": 0.0,
+    "mean_mrr_at_10": 0.0,
+    "mean_recall_pool": 0.0,
+    "pool_size_p50": 4.0,
+    "pool_size_p90": 43.2,
+    "pool_size_max": 50,
+    "candidate_text_length_p50": 213.0,
+    "candidate_text_length_p90": 221.0,
+    "result_status_counts": {
+      "partial": 50
+    },
+    "engine_status_counts": {
+      "crates": {
+        "ok": 2,
+        "empty": 1
+      },
+      "ddg": {
+        "blocked": 50
+      },
+      "github": {
+        "ok": 1,
+        "empty": 9
+      },
+      "mwmbl": {
+        "ok": 37,
+        "empty": 13
+      },
+      "npm": {
+        "ok": 1,
+        "error": 1
+      },
+      "stackexchange": {
+        "ok": 9
+      },
+      "wikipedia": {
+        "empty": 1
+      }
+    },
+    "candidates_per_engine": {
+      "mwmbl": 494,
+      "stackexchange": 9,
+      "crates": 43,
+      "npm": 24
+    }
+  },
+  "per_tag": {
+    "go": {
+      "queries": 11,
+      "mean_ndcg_at_10": 0.0,
+      "mean_mrr_at_10": 0.0,
+      "mean_recall_pool": 0.0,
+      "pool_size_p50": 4.0,
+      "pool_size_p90": 49.0,
+      "pool_size_max": 50,
+      "candidate_text_length_p50": 213.0,
+      "candidate_text_length_p90": 220.0,
+      "result_status_counts": {
+        "partial": 11
+      },
+      "engine_status_counts": {
+        "ddg": {
+          "blocked": 11
+        },
+        "github": {
+          "ok": 1
+        },
+        "mwmbl": {
+          "ok": 9,
+          "empty": 2
+        },
+        "stackexchange": {
+          "ok": 1
+        }
+      },
+      "candidates_per_engine": {
+        "mwmbl": 146,
+        "stackexchange": 1
+      }
+    },
+    "python": {
+      "queries": 11,
+      "mean_ndcg_at_10": 0.0,
+      "mean_mrr_at_10": 0.0,
+      "mean_recall_pool": 0.0,
+      "pool_size_p50": 5.0,
+      "pool_size_p90": 30.0,
+      "pool_size_max": 45,
+      "candidate_text_length_p50": 218.5,
+      "candidate_text_length_p90": 221.0,
+      "result_status_counts": {
+        "partial": 11
+      },
+      "engine_status_counts": {
+        "crates": {
+          "ok": 1,
+          "empty": 1
+        },
+        "ddg": {
+          "blocked": 11
+        },
+        "mwmbl": {
+          "ok": 10,
+          "empty": 1
+        },
+        "npm": {
+          "ok": 1,
+          "error": 1
+        }
+      },
+      "candidates_per_engine": {
+        "mwmbl": 96,
+        "crates": 10,
+        "npm": 24
+      }
+    },
+    "rust": {
+      "queries": 18,
+      "mean_ndcg_at_10": 0.0,
+      "mean_mrr_at_10": 0.0,
+      "mean_recall_pool": 0.0,
+      "pool_size_p50": 1.0,
+      "pool_size_p90": 25.500000000000018,
+      "pool_size_max": 50,
+      "candidate_text_length_p50": 215.0,
+      "candidate_text_length_p90": 221.0,
+      "result_status_counts": {
+        "partial": 18
+      },
+      "engine_status_counts": {
+        "crates": {
+          "ok": 1
+        },
+        "ddg": {
+          "blocked": 18
+        },
+        "github": {
+          "empty": 5
+        },
+        "mwmbl": {
+          "ok": 11,
+          "empty": 7
+        },
+        "stackexchange": {
+          "ok": 4
+        }
+      },
+      "candidates_per_engine": {
+        "mwmbl": 93,
+        "crates": 33,
+        "stackexchange": 7
+      }
+    },
+    "typescript": {
+      "queries": 10,
+      "mean_ndcg_at_10": 0.0,
+      "mean_mrr_at_10": 0.0,
+      "mean_recall_pool": 0.0,
+      "pool_size_p50": 10.0,
+      "pool_size_p90": 40.0,
+      "pool_size_max": 49,
+      "candidate_text_length_p50": 212.0,
+      "candidate_text_length_p90": 220.0,
+      "result_status_counts": {
+        "partial": 10
+      },
+      "engine_status_counts": {
+        "ddg": {
+          "blocked": 10
+        },
+        "github": {
+          "empty": 4
+        },
+        "mwmbl": {
+          "ok": 7,
+          "empty": 3
+        },
+        "stackexchange": {
+          "ok": 4
+        },
+        "wikipedia": {
+          "empty": 1
+        }
+      },
+      "candidates_per_engine": {
+        "mwmbl": 159,
+        "stackexchange": 1
+      }
+    }
+  }
+}
