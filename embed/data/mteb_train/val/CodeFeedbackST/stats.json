@@ -1,0 +1,59 @@
+{
+  "task": "CodeFeedbackST",
+  "dataset": "CoIR-Retrieval/codefeedback-st",
+  "revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+  "seed": 20261211,
+  "target_ratio": 4.9999,
+  "target_ratio_source": "MTEB test split: 156526 corpus documents (the whole shared corpus, as mteb loads it) / 31306 test queries",
+  "source": "held out max(5% of 116492 decontaminated train queries, 500) = 5825",
+  "rows_in": 5825,
+  "pairs_removed": 0,
+  "note_decontam": "drawn from train pairs that already passed the test-side check",
+  "queries": 5825,
+  "positives": 5825,
+  "distractors": 23299,
+  "corpus": 29124,
+  "ratio_reached": 4.9998,
+  "corpus_target": 29124,
+  "distractor_pool": 109733,
+  "distractor_source": "random sample of the remaining training positives (owner decision, option A): the student trains on these documents as positives of other queries, exactly as the MTEB test corpus contains every train document as a distractor",
+  "distractor_overlap": {
+    "queries": {
+      "checked": 5825,
+      "any_match": 5,
+      "same_task_other_doc": 5,
+      "other_task_corpus": 0,
+      "by_test_task": {
+        "CodeFeedbackST": 5
+      }
+    },
+    "docs": {
+      "checked": 5825,
+      "any_match": 1220,
+      "same_task_other_doc": 728,
+      "other_task_corpus": 577,
+      "by_test_task": {
+        "CodeFeedbackMT": 577,
+        "CodeFeedbackST": 728
+      }
+    }
+  },
+  "train_removed_for_validation_overlap": {
+    "pairs_before": 110667,
+    "queries": {
+      "exact_hits": 768,
+      "minhash_only_hits": 155
+    },
+    "docs": {
+      "exact_hits": 762,
+      "minhash_only_hits": 11
+    },
+    "pairs_removed": 934
+  },
+  "files": {
+    "queries": 5825,
+    "corpus": 29124,
+    "qrels": 5825
+  },
+  "query_ids": "query_ids.txt"
+}
