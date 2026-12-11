@@ -8,6 +8,14 @@ Evidence labels: **[M]** measured on this Mac on 2026-12-11 (files under `result
 and `BENCHES.md` sections 1.7 and 2.7); **[R]** measured earlier in this repository (file named); **[A]** arithmetic from
 model configs; **[D]** design inference, not a measured fact.
 
+> **Note added 2026-12-11 (owner: `embed/PLAN-RUN3.md` is the source of truth).** The "run 3" in this file is a
+> multi-task run for Focus, Track and Search. It is **not** the run 3 of `embed/PLAN-RUN3.md`, which trains one model
+> (embeddinggemma-2 base, 271M) on FocusBench-domain and MTEB(Code) data only, with no Track or Search training data and
+> no TrackBench or SearchBench gate. Where this file conflicts with that plan, the plan wins: the 65M parameter limit is
+> replaced by "comfortably under 0.3B", the Raspberry Pi 5 bar is deferred, and the 48M starting model is replaced by the
+> run 3 model (`CONTRACT.md` section 0). The benchmark designs and the Track and Search findings here remain valid for a
+> later multi-task run.
+
 ## 1. Answer
 
 **Not yet one model for all three, and no multi-task training now.** The evidence supports a staged path:

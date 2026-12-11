@@ -4,6 +4,14 @@ Status: design, 2026-12-11. Joxo task 33ff73dc. Nothing here has been trained. T
 were measured on this Mac on 2026-12-11 with the harness and briefs named there; they size the benchmarks and expose
 label problems, and they are not product results.
 
+> **Note added 2026-12-11 (owner: `embed/PLAN-RUN3.md` is the source of truth).** The "run 3" in this file is a
+> multi-task run for Focus, Track and Search. It is **not** the run 3 of `embed/PLAN-RUN3.md`, which trains one model
+> (embeddinggemma-2 base, 271M) on FocusBench-domain and MTEB(Code) data only, with no Track or Search training data and
+> no TrackBench or SearchBench gate. Where this file conflicts with that plan, the plan wins: the 65M parameter limit is
+> replaced by "comfortably under 0.3B", the Raspberry Pi 5 bar is deferred, and the 48M starting model is replaced by the
+> run 3 model (`CONTRACT.md` section 0). The benchmark designs and the Track and Search findings here remain valid for a
+> later multi-task run.
+
 A multi-task run 3 (one Webtile Scavenge model for Focus, Track and Search) cannot be judged with FocusBench alone. This
 file specifies the two missing benchmarks and the training data that run 3 would add. The feasibility question itself is
 in `STUDY.md`; naming and runtime are in `CONTRACT.md`.

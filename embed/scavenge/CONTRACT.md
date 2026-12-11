@@ -11,6 +11,45 @@ serves one consumer, the opt-in `symsearch.Scorer` of Webtile Focus. This contra
 stored on disk and run, so that Webtile Track and Webtile Search can consume the same weights later without breaking any
 product's standalone guarantee. Whether they should is the subject of `STUDY.md`; how to measure it is `BENCHES.md`.
 
+## 0. Run 3 model (follows `embed/PLAN-RUN3.md`)
+
+Added 2026-12-11 at the owner's request. `embed/PLAN-RUN3.md` is the source of truth for the model; where this contract
+disagrees with it, the plan wins and this section says what changes. Sections 1 to 4 below were written for the run 2
+candidates (48M and 32M) and their measurements stay valid for those models only.
+
+**What stays.** The naming rule (1), the versioning rule and `vector_space_id` (1.1), the single-file ONNX layout and
+its rules (2.1), the manifest as the runtime's only source of model facts (2.2), the shared `webtile-scavenge` sidecar,
+its API and socket (3.1), off by default and never blocking (3.2), the shared models root and download-once layout
+(3.3), and the token-id parity requirement (4.4 item 5). These do not depend on the model's size.
+
+**What changes for the run 3 model:**
+
+| Item | Run 2 value in this contract | Run 3 value (source: `PLAN-RUN3.md` section 2) |
+| --- | --- | --- |
+| Base model | granite-small-r2 or ettin-encoder-32m | `google/embeddinggemma-2`, text backbone only, pinned revision `f9972ac2` |
+| Parameters and slug | 47,662,464, `webtile-scavenge-48m` | 271.0M measured, so `webtile-scavenge-271m`; about 170M (`webtile-scavenge-170m`, estimate) only if the T8 vocabulary-trimming gate passes. The slug follows the shipped model's measured count. |
+| Architecture | ModernBERT encoder, 12 or 22 layers | Gemma-family, 24 layers, hidden size 512, every sixth layer full attention and the rest a 512-token sliding window, 262,144-token vocabulary (49.5% of the weights) |
+| Pooling and output | CLS pooling (granite), 384 dims | Mean pooling, then the model's 512-to-768 projection, inside the graph (rule 2.1.1); 768 dims |
+| `dims` (Matryoshka) | 384, 256, 128, 64 | 768, 512, 256, 128 (the levels the plan trains) |
+| `max_tokens` | query 128, document 384 | query 512; document 1,024 to 2,048, fixed by the T8 throughput test |
+| `prefixes` | empty | Per-task query instructions, declared in the model metadata; documents get none. Which instruction each product sends (Focus symbol search, Track errors, Search results) is **open** and is fixed in the run 3 model card before any product turns the model on. |
+| Precision | fp32; int8 not published | bf16 or fp32 only: the base model's card forbids fp16. The sidecar runs fp32 on CPU; no int8 until measured (4.4 item 2) |
+| Download size | "50 to 200 MB" (3.3) | about 1.08 GB for fp32 at 271M parameters, or about 0.68 GB at 170M (4 bytes per parameter; estimate, not a measured file) |
+| Licence | Apache-2.0 (1.2) | Training may proceed; **publishing** a model derived from embeddinggemma-2 waits for owner decision E-2 (the Gemma 4 licence page, to be read in full). No licence is claimed until then. |
+| Teachers listed on the card | lineage B (1.2) | papr-embed-code-1-4b, optionally F2LLM-v2-4B (weights only), frozen embeddinggemma-2, mxbai-rerank-base-v2 scores (`PLAN-RUN3.md` section 3) |
+
+**Not measured for the run 3 model, and blocking before any product turns it on:**
+
+1. Whether hugot's pure-Go session and onnx-gomlx can run a Gemma-family ONNX export at all, including the
+   sliding-window attention. Section 3.4's choice of runtime was made for ModernBERT and is re-checked.
+2. CPU latency and memory. The numbers in section 4 are for 48M and 32M models and must not be scaled to 271M.
+   Section 4.4's memory finding (about 1.2 GB held for one batch of 32 at granite size) suggests the micro-batch
+   measurement matters more here.
+3. Token-id parity of the Go tokenizer with the reference tokenizer for the Gemma tokenizer. The whitespace defect in
+   4.3 was found on granite's byte-level BPE; the parity test (4.4 item 5, task `1f193a21`) is repeated on the run 3
+   tokenizer, and on the trimmed vocabulary if T8 trims it.
+4. The 2 GB single-file ONNX limit (2.1 rule 3) holds at about 1.08 GB, but with less room than for the run 2 models.
+
 ## 1. Naming
 
 | Item | Rule | Example |
@@ -29,6 +68,9 @@ change it.
 | --- | --- | ---: | --- |
 | granite student | `ibm-granite/granite-embedding-small-english-r2` @ `2ab6fa8e` (Apache-2.0) | 47,662,464 | `webtile-scavenge-48m` |
 | ettin student | `jhu-clsp/ettin-encoder-32m` (MIT) | about 32.1M | `webtile-scavenge-32m` |
+
+Both rows are run 2 candidates. The run 3 model is `webtile-scavenge-271m` (or `-170m` after vocabulary trimming), see
+section 0.
 
 If a later generation produces a different model of the same size, it keeps the slug and takes a new major version. The
 slug names a size class, not a base model; the base model is in the manifest.
