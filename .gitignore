@@ -1,0 +1,33 @@
+# Build outputs
+bin/
+dist/
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Local editor, tool, and Joxo collaboration state (never committed to OSS repos)
+.DS_Store
+.directory
+.ruff_cache/
+.gitnexus/
+.joxo/
+.agents/
+.claude/
+.codex/
+.gemini/
+.pi/
+.mcp.json
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+JOXO.md
+JOXO_CONTEXT.md
+
+# Local ML training artifacts (managed separately under embed/)
+embed/.venv/
+embed/.venv-ml/
+embed/runs/
+embed/data/*.parquet
+embed/bench/focusbench-dev/
+embed/bench/__pycache__/

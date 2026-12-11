@@ -1,0 +1,6 @@
+{
+  "venvPath": ".",
+  "venv": ".venv-ml",
+  "include": ["eval", "common.py"],
+  "pythonVersion": "3.13"
+}

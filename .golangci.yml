@@ -1,0 +1,43 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - contextcheck
+    - errorlint
+    - misspell
+    - revive
+    - modernize
+    - nolintlint
+    - nilerr
+    - forcetypeassert
+    - gocritic
+    - thelper
+    - usetesting
+    - containedctx
+    - noctx
+    - fatcontext
+    - unconvert
+    - durationcheck
+    - errname
+    - predeclared
+    - usestdlibvars
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

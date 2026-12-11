@@ -1,0 +1,185 @@
+{
+  "source": "https://github.com/embeddings-benchmark/results (main branch, fetched 2026-12-09)",
+  "models": {
+    "minishlab/potion-code-16M-v2": {
+      "path": "minishlab__potion-code-16M-v2/d3daf3e31f36d78f75913030b8bdf4a505d5b833",
+      "per_task": {
+        "AppsRetrieval": {
+          "main_score": 5.189,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5"
+        },
+        "CodeEditSearchRetrieval": {
+          "main_score": 46.47453846153846,
+          "split": "train",
+          "n_subsets": 13,
+          "mteb_version": "2.26.16",
+          "dataset_revision": "4e51c66e0939303f6928472f13ad0848b2a3f4c0"
+        },
+        "CodeFeedbackMT": {
+          "main_score": 38.023,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f"
+        },
+        "CodeFeedbackST": {
+          "main_score": 53.22,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340"
+        },
+        "CodeSearchNetCCRetrieval": {
+          "main_score": 43.6615,
+          "split": "test",
+          "n_subsets": 6,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "6e1effa2c03723c5fde48ee912b5ee08d4f211e8"
+        },
+        "CodeSearchNetRetrieval": {
+          "main_score": 65.42933333333333,
+          "split": "test",
+          "n_subsets": 6,
+          "mteb_version": "2.26.16",
+          "dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe"
+        },
+        "CodeTransOceanContest": {
+          "main_score": 43.658,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d"
+        },
+        "CodeTransOceanDL": {
+          "main_score": 32.644,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f"
+        },
+        "CosQA": {
+          "main_score": 24.362000000000002,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535"
+        },
+        "COIRCodeSearchNetRetrieval": {
+          "main_score": 46.36633333333333,
+          "split": "test",
+          "n_subsets": 6,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "4adc7bc41202b5c13543c9c886a25f340634dab3"
+        },
+        "StackOverflowQA": {
+          "main_score": 59.567,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5"
+        },
+        "SyntheticText2SQL": {
+          "main_score": 44.071,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.16.3",
+          "dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09"
+        }
+      },
+      "mean": 41.88880876068376
+    },
+    "mteb/baseline-bm25s": {
+      "path": "mteb__baseline-bm25s/0_1_10",
+      "per_task": {
+        "AppsRetrieval": {
+          "main_score": 4.764,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "1.38.49",
+          "dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5"
+        },
+        "CodeEditSearchRetrieval": {
+          "main_score": 49.848076923076924,
+          "split": "train",
+          "n_subsets": 13,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "4e51c66e0939303f6928472f13ad0848b2a3f4c0"
+        },
+        "CodeFeedbackMT": {
+          "main_score": 59.187999999999995,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f"
+        },
+        "CodeFeedbackST": {
+          "main_score": 68.147,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340"
+        },
+        "CodeSearchNetCCRetrieval": {
+          "main_score": 53.969500000000004,
+          "split": "test",
+          "n_subsets": 6,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "6e1effa2c03723c5fde48ee912b5ee08d4f211e8"
+        },
+        "CodeSearchNetRetrieval": {
+          "main_score": 60.01083333333333,
+          "split": "test",
+          "n_subsets": 6,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe"
+        },
+        "CodeTransOceanContest": {
+          "main_score": 47.782000000000004,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d"
+        },
+        "CodeTransOceanDL": {
+          "main_score": 34.418,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f"
+        },
+        "CosQA": {
+          "main_score": 18.75,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535"
+        },
+        "COIRCodeSearchNetRetrieval": {
+          "main_score": 40.8615,
+          "split": "test",
+          "n_subsets": 6,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "4adc7bc41202b5c13543c9c886a25f340634dab3"
+        },
+        "StackOverflowQA": {
+          "main_score": 70.26,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5"
+        },
+        "SyntheticText2SQL": {
+          "main_score": 24.941,
+          "split": "test",
+          "n_subsets": 1,
+          "mteb_version": "2.10.8",
+          "dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09"
+        }
+      },
+      "mean": 44.411659188034186
+    }
+  }
+}

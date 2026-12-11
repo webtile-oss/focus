@@ -1,0 +1,270 @@
+{
+  "baselines": {},
+  "datasets": {
+    "CoIR-Retrieval/apps": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:12+00:00",
+      "sha": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/apps/revision/f22508f96b7a36c2415181ed8bb76f76e04ae2d5"
+    },
+    "CoIR-Retrieval/codefeedback-mt": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:14+00:00",
+      "sha": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/codefeedback-mt/revision/b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f"
+    },
+    "CoIR-Retrieval/codefeedback-st": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:15+00:00",
+      "sha": "d213819e87aab9010628da8b73ab4eb337c89340",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/codefeedback-st/revision/d213819e87aab9010628da8b73ab4eb337c89340"
+    },
+    "CoIR-Retrieval/codetrans-contest": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:17+00:00",
+      "sha": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/codetrans-contest/revision/20da4eb20a4b17300c0986ee148c90867a7f2a4d"
+    },
+    "CoIR-Retrieval/codetrans-dl": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:18+00:00",
+      "sha": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/codetrans-dl/revision/281562cb8a1265ab5c0824bfa6ddcd9b0a15618f"
+    },
+    "CoIR-Retrieval/cosqa": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:19+00:00",
+      "sha": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/cosqa/revision/bc5efb7e9d437246ce393ed19d772e08e4a79535"
+    },
+    "CoIR-Retrieval/synthetic-text2sql": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:20+00:00",
+      "sha": "686b87296c3a0191b5d9415a00526c62db9fce09",
+      "source": "https://huggingface.co/api/datasets/CoIR-Retrieval/synthetic-text2sql/revision/686b87296c3a0191b5d9415a00526c62db9fce09"
+    },
+    "mteb/COIRCodeSearchNetRetrieval": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:19+00:00",
+      "sha": "667a2e235be1bae585b8e221d038f0b455ecd825",
+      "source": "https://huggingface.co/api/datasets/mteb/COIRCodeSearchNetRetrieval/revision/667a2e235be1bae585b8e221d038f0b455ecd825"
+    },
+    "mteb/CodeEditSearchRetrieval": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:13+00:00",
+      "sha": "73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+      "source": "https://huggingface.co/api/datasets/mteb/CodeEditSearchRetrieval/revision/73c19e2fb77b6edc43b7354c817fb9417d9732fe"
+    },
+    "mteb/CodeSearchNetCCRetrieval": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:16+00:00",
+      "sha": "c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+      "source": "https://huggingface.co/api/datasets/mteb/CodeSearchNetCCRetrieval/revision/c700824a22981aa707f618dd0d302cd7e9f1b8f7"
+    },
+    "mteb/CodeSearchNetRetrieval": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:16+00:00",
+      "sha": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+      "source": "https://huggingface.co/api/datasets/mteb/CodeSearchNetRetrieval/revision/68e8f0731a656fa4bd5b7c81936d95ad48a39bfe"
+    },
+    "mteb/StackOverflowQA": {
+      "note": "MTEB(Code, v1) task dataset; revision pinned by mteb 2.28.2 task metadata",
+      "resolved_at": "2026-12-09T18:03:20+00:00",
+      "sha": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+      "source": "https://huggingface.co/api/datasets/mteb/StackOverflowQA/revision/7b46f5ebd2365278c1bb025986dda2fee893bbf5"
+    },
+    "nomic-ai/cornstack-go-v1": {
+      "note": "Training data source (Apache-2.0, Go)",
+      "resolved_at": "2026-12-09T18:51:23+00:00",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9",
+      "source": "https://huggingface.co/api/datasets/nomic-ai/cornstack-go-v1"
+    },
+    "nomic-ai/cornstack-java-v1": {
+      "note": "Training data source (Apache-2.0, Java)",
+      "resolved_at": "2026-12-09T18:51:25+00:00",
+      "sha": "3b34339f3bbdcc7b007f871d743f2c146a057364",
+      "source": "https://huggingface.co/api/datasets/nomic-ai/cornstack-java-v1"
+    },
+    "nomic-ai/cornstack-javascript-v1": {
+      "note": "Training data source (Apache-2.0, JavaScript)",
+      "resolved_at": "2026-12-09T18:51:24+00:00",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77",
+      "source": "https://huggingface.co/api/datasets/nomic-ai/cornstack-javascript-v1"
+    },
+    "nomic-ai/cornstack-php-v1": {
+      "note": "Training data source (Apache-2.0, PHP)",
+      "resolved_at": "2026-12-09T18:51:25+00:00",
+      "sha": "2a026ddb5edbd8b400ed418c91ad4f6b2c0517ee",
+      "source": "https://huggingface.co/api/datasets/nomic-ai/cornstack-php-v1"
+    },
+    "nomic-ai/cornstack-python-v1": {
+      "note": "Training data source (Apache-2.0, Python)",
+      "resolved_at": "2026-12-09T18:51:24+00:00",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8",
+      "source": "https://huggingface.co/api/datasets/nomic-ai/cornstack-python-v1"
+    },
+    "nomic-ai/cornstack-ruby-v1": {
+      "note": "Training data source (Apache-2.0, Ruby)",
+      "resolved_at": "2026-12-09T18:51:26+00:00",
+      "sha": "292224632eef89f93a337e85a09be564c4d2d1ce",
+      "source": "https://huggingface.co/api/datasets/nomic-ai/cornstack-ruby-v1"
+    }
+  },
+  "models": {
+    "Alibaba-NLP/gte-Qwen2-1.5B-instruct": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:27+00:00",
+      "sha": "a9af15a6372d7d6b25e9fb07c2ccb9e1fe645644",
+      "source": "https://huggingface.co/api/models/Alibaba-NLP/gte-Qwen2-1.5B-instruct"
+    },
+    "Alibaba-NLP/gte-modernbert-base": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:27+00:00",
+      "sha": "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+      "source": "https://huggingface.co/api/models/Alibaba-NLP/gte-modernbert-base"
+    },
+    "Alibaba-NLP/gte-reranker-modernbert-base": {
+      "license": "apache-2.0",
+      "note": "run-2 teacher screen extra (permissive code/rerank candidate), pinned 2026-12-10",
+      "resolved_at": "2026-12-10T11:56:01+00:00",
+      "sha": "f7481e6055501a30fb19d090657df9ec1f79ab2c",
+      "source": "https://huggingface.co/api/models/Alibaba-NLP/gte-reranker-modernbert-base"
+    },
+    "BAAI/bge-code-v1": {
+      "note": "run-2 teacher screen extra (permissive code/rerank candidate), pinned 2026-12-10",
+      "resolved_at": "2026-12-10T11:56:01+00:00",
+      "sha": "bd67852057c5d7ddcc7b8234d9d6c410117ed851",
+      "source": "https://huggingface.co/api/models/BAAI/bge-code-v1"
+    },
+    "BAAI/bge-reranker-v2-m3": {
+      "license": "apache-2.0",
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:33+00:00",
+      "sha": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+      "source": "https://huggingface.co/api/models/BAAI/bge-reranker-v2-m3"
+    },
+    "Kwaipilot/OASIS-code-embedding-1.5B": {
+      "note": "run-2 teacher screen extra (permissive code/rerank candidate), pinned 2026-12-10",
+      "resolved_at": "2026-12-10T11:55:59+00:00",
+      "sha": "c126eeb878f4df9dead97e2b1dd8346e5cb9d798",
+      "source": "https://huggingface.co/api/models/Kwaipilot/OASIS-code-embedding-1.5B"
+    },
+    "Qwen/Qwen3-Embedding-0.6B": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:25+00:00",
+      "sha": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+      "source": "https://huggingface.co/api/models/Qwen/Qwen3-Embedding-0.6B"
+    },
+    "Qwen/Qwen3-Reranker-0.6B": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:32+00:00",
+      "sha": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+      "source": "https://huggingface.co/api/models/Qwen/Qwen3-Reranker-0.6B"
+    },
+    "Shuu12121/CodeSearch-ModernBERT-Crow-Plus": {
+      "note": "run-2 teacher screen extra (permissive code/rerank candidate), pinned 2026-12-10",
+      "resolved_at": "2026-12-10T11:56:00+00:00",
+      "sha": "96ff525a7aa3bf8bfa90d77337c2b24bd45229af",
+      "source": "https://huggingface.co/api/models/Shuu12121/CodeSearch-ModernBERT-Crow-Plus"
+    },
+    "Snowflake/snowflake-arctic-embed-l-v2.0": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:30+00:00",
+      "sha": "ac6544c8a46e00af67e330e85a9028c66b8cfd9a",
+      "source": "https://huggingface.co/api/models/Snowflake/snowflake-arctic-embed-l-v2.0"
+    },
+    "codefuse-ai/F2LLM-v2-0.6B": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:26+00:00",
+      "sha": "8786315a8711c242ee03ec67c74dd9ad0a61e2cf",
+      "source": "https://huggingface.co/api/models/codefuse-ai/F2LLM-v2-0.6B"
+    },
+    "codefuse-ai/F2LLM-v2-1.7B": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:26+00:00",
+      "sha": "c5650fe0573b810008b5fbf79f51ff9bfa1f2e83",
+      "source": "https://huggingface.co/api/models/codefuse-ai/F2LLM-v2-1.7B"
+    },
+    "codefuse-ai/F2LLM-v2-330M": {
+      "note": "Teacher 1 (Apache-2.0, Qwen3 family, Option B)",
+      "resolved_at": "2026-12-09T18:51:20+00:00",
+      "sha": "de3ccdfa5c7cd698e70f3161b8c211323ed41c15",
+      "source": "https://huggingface.co/api/models/codefuse-ai/F2LLM-v2-330M"
+    },
+    "codefuse-ai/F2LLM-v2-80M": {
+      "note": "Baseline encoder (Apache-2.0, 80M Qwen3)",
+      "resolved_at": "2026-12-09T18:51:23+00:00",
+      "sha": "ad88d7a126711f1490cd4bad645dc9d3acc2af6a",
+      "source": "https://huggingface.co/api/models/codefuse-ai/F2LLM-v2-80M"
+    },
+    "google/embeddinggemma-2": {
+      "note": "Teacher 2 (Apache-2.0, Gemma family text-only bf16, Option B)",
+      "resolved_at": "2026-12-09T18:51:21+00:00",
+      "sha": "f9972ac22e696a105c482202646979e33e4b5a1e",
+      "source": "https://huggingface.co/api/models/google/embeddinggemma-2"
+    },
+    "ibm-granite/granite-embedding-english-r2": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:28+00:00",
+      "sha": "47ea694b257b703fee9253d75c2b1f2985180498",
+      "source": "https://huggingface.co/api/models/ibm-granite/granite-embedding-english-r2"
+    },
+    "ibm-granite/granite-embedding-reranker-english-r2": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:31+00:00",
+      "sha": "d09d3d6971b689bf9c23839e45a470874d46e13a",
+      "source": "https://huggingface.co/api/models/ibm-granite/granite-embedding-reranker-english-r2"
+    },
+    "ibm-granite/granite-embedding-small-english-r2": {
+      "license": "apache-2.0",
+      "note": "Baseline encoder (Apache-2.0, 47M)",
+      "resolved_at": "2026-12-09T18:51:22+00:00",
+      "sha": "2ab6fa8ea2d674564defd37171ae19079b864b33",
+      "source": "https://huggingface.co/api/models/ibm-granite/granite-embedding-small-english-r2"
+    },
+    "jhu-clsp/ettin-encoder-17m": {
+      "note": "Student primary (MIT, ModernBERT 17M)",
+      "resolved_at": "2026-12-09T18:51:21+00:00",
+      "sha": "987607455c61e7a5bbc85f7758e0512ea6d0ae4c",
+      "source": "https://huggingface.co/api/models/jhu-clsp/ettin-encoder-17m"
+    },
+    "jhu-clsp/ettin-encoder-32m": {
+      "license": "mit",
+      "note": "Student conditional stretch (MIT, ModernBERT 32M). Pinned commit ships pytorch_model.bin only (no model.safetensors); transformers 5.27 loads .bin with weights_only=True by default (transformers/modeling_utils.py:188, utils/hub.py:321). model.safetensors exists only at older commit 27b98f, which is not pinned; train.py records weights_format in train_summary.json.",
+      "resolved_at": "2026-12-09T18:51:22+00:00",
+      "sha": "1b8ba06455dd44f80fc9c1ca9e22806157a57379",
+      "source": "https://huggingface.co/api/models/jhu-clsp/ettin-encoder-32m"
+    },
+    "lightonai/LateOn-Code": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:31+00:00",
+      "sha": "ace431824f35db231178fc602e33296784762a2e",
+      "source": "https://huggingface.co/api/models/lightonai/LateOn-Code"
+    },
+    "lightonai/LateOn-Code-pretrain": {
+      "note": "Teacher 3 (Apache-2.0, ModernBERT multi-vector ranking teacher, Option B)",
+      "resolved_at": "2026-12-09T18:51:21+00:00",
+      "sha": "71251a6ee61eee488de7e3ae29f5fb4c3c94699b",
+      "source": "https://huggingface.co/api/models/lightonai/LateOn-Code-pretrain"
+    },
+    "minishlab/potion-code-16M-v2": {
+      "note": "revision pinned by mteb 2.28.2 ModelMeta and used for the published MTEB(Code, v1) results; HF main is e9d2a44ca6a05ac6685f3b23709ea57eb7352d5b (2026-12-09)",
+      "resolved_at": "2026-12-09T17:56:59+00:00",
+      "sha": "d3daf3e31f36d78f75913030b8bdf4a505d5b833",
+      "source": "https://huggingface.co/api/models/minishlab/potion-code-16M-v2/revision/d3daf3e31f36d78f75913030b8bdf4a505d5b833"
+    },
+    "mixedbread-ai/mxbai-rerank-base-v2": {
+      "license": "apache-2.0",
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:32+00:00",
+      "sha": "3ea9d4dffa7d12a4f366be8e275c349de9fc9865",
+      "source": "https://huggingface.co/api/models/mixedbread-ai/mxbai-rerank-base-v2"
+    },
+    "nomic-ai/modernbert-embed-base": {
+      "note": "run2 teacher screen (candidate); licence checked via HF API",
+      "resolved_at": "2026-12-10T10:32:29+00:00",
+      "sha": "d556a88e332558790b210f7bdbe87da2fa94a8d8",
+      "source": "https://huggingface.co/api/models/nomic-ai/modernbert-embed-base"
+    }
+  }
+}

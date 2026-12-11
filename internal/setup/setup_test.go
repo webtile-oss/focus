@@ -1,0 +1,1141 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/webtile-oss/focus/internal/agentskill"
+	"github.com/webtile-oss/focus/internal/selfupdate"
+)
+
+type recordedCmd struct {
+	dir  string
+	bin  string
+	args []string
+}
+
+type fakeHarnessHost struct {
+	t         *testing.T
+	home      string
+	configDir string
+	cacheDir  string
+	cwd       string
+	exePath   string
+	onPath    map[string]string
+	envVars   map[string]string
+	now       time.Time
+	euid      int
+
+	installed map[string]bool
+	// state tracks whether each harness currently has webtile-focus in its managed scope.
+	registered map[string]bool
+	// cwdOtherScope simulates an entry present only when queried in cwd (for example Claude local, Codex project, Pi project).
+	cwdOtherScope   map[string]string
+	opencodeVersion string
+	terminalInput   *string
+
+	cmds []recordedCmd
+}
+
+func newFakeHarnessHost(t *testing.T, tools ...string) *fakeHarnessHost {
+	t.Helper()
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	configDir := filepath.Join(root, "config")
+	cacheDir := filepath.Join(root, "cache")
+	cwd := filepath.Join(root, "work")
+	binDir := filepath.Join(root, "bin")
+	for _, d := range []string{home, configDir, cacheDir, cwd, binDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil { //nolint:gosec // G301: test directories in t.TempDir.
+			t.Fatal(err)
+		}
+	}
+	exePath := filepath.Join(binDir, "webtile-focus")
+	if err := os.WriteFile(exePath, []byte("fake-binary"), 0o755); err != nil { //nolint:gosec // G306: test binary in t.TempDir.
+		t.Fatal(err)
+	}
+
+	h := &fakeHarnessHost{
+		t:               t,
+		home:            home,
+		configDir:       configDir,
+		cacheDir:        cacheDir,
+		cwd:             cwd,
+		exePath:         exePath,
+		onPath:          map[string]string{"webtile-focus": exePath},
+		envVars:         map[string]string{},
+		now:             time.Date(2026, 12, 10, 5, 0, 0, 0, time.UTC),
+		euid:            1000,
+		installed:       map[string]bool{},
+		registered:      map[string]bool{},
+		cwdOtherScope:   map[string]string{},
+		opencodeVersion: "2.3.1",
+	}
+	for _, tool := range tools {
+		h.installed[tool] = true
+		h.onPath[tool] = filepath.Join(binDir, tool)
+	}
+	return h
+}
+
+func (h *fakeHarnessHost) env() Env {
+	return Env{
+		Home:          h.home,
+		UserConfigDir: func() (string, error) { return h.configDir, nil },
+		UserCacheDir:  func() (string, error) { return h.cacheDir, nil },
+		Cwd:           h.cwd,
+		Getenv: func(k string) string {
+			return h.envVars[k]
+		},
+		LookPath: func(file string) (string, error) {
+			if p, ok := h.onPath[file]; ok {
+				return p, nil
+			}
+			return "", exec.ErrNotFound
+		},
+		Executable: func() (string, error) { return h.exePath, nil },
+		Argv0:      h.exePath,
+		Euid:       h.euid,
+		OpenTerminal: func() (io.ReadCloser, error) {
+			if h.terminalInput == nil {
+				return nil, errors.New("no tty")
+			}
+			return io.NopCloser(strings.NewReader(*h.terminalInput)), nil
+		},
+		Now:        func() time.Time { return h.now },
+		RunCommand: h.runCommand,
+	}
+}
+
+func (h *fakeHarnessHost) runCommand(_ context.Context, dir, bin string, args []string) (CommandResult, error) {
+	name := filepath.Base(bin)
+	h.cmds = append(h.cmds, recordedCmd{dir: dir, bin: name, args: slices.Clone(args)})
+	inCwd := dir == h.cwd
+
+	switch name {
+	case "claude":
+		return h.handleClaude(args, inCwd), nil
+	case "codex":
+		return h.handleCodex(args, inCwd), nil
+	case "grok":
+		return h.handleGrok(args), nil
+	case "pi":
+		return h.handlePi(args, inCwd), nil
+	case "opencode":
+		return h.handleOpencode(args), nil
+	default:
+		return CommandResult{Stderr: "unknown binary " + name, ExitCode: 127}, nil
+	}
+}
+
+func (h *fakeHarnessHost) handleClaude(args []string, inCwd bool) CommandResult {
+	if len(args) >= 3 && args[0] == "mcp" && args[1] == "get" {
+		if inCwd {
+			if scope := h.cwdOtherScope["claude"]; scope != "" {
+				return CommandResult{Stdout: "webtile-focus:\n  Scope: " + scope + " config (local)\n"}
+			}
+		}
+		if h.registered["claude"] {
+			return CommandResult{Stdout: "webtile-focus:\n  Scope: User config (available in all your projects)\n"}
+		}
+		return CommandResult{Stderr: `No MCP server named "webtile-focus"`, ExitCode: 1}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		if h.registered["claude"] {
+			return CommandResult{Stderr: "webtile-focus already exists in user config", ExitCode: 1}
+		}
+		h.registered["claude"] = true
+		return CommandResult{}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "remove" {
+		if !h.registered["claude"] {
+			return CommandResult{Stderr: `No MCP server named "webtile-focus" in user scope`, ExitCode: 1}
+		}
+		h.registered["claude"] = false
+		return CommandResult{}
+	}
+	return CommandResult{Stderr: "unexpected claude args", ExitCode: 2}
+}
+
+func (h *fakeHarnessHost) handleCodex(args []string, inCwd bool) CommandResult {
+	if len(args) >= 3 && args[0] == "mcp" && args[1] == "list" {
+		servers := []map[string]any{{"name": "other"}}
+		if h.registered["codex"] || (inCwd && h.cwdOtherScope["codex"] != "") {
+			servers = append(servers, map[string]any{"name": "webtile-focus"})
+		}
+		b, _ := json.Marshal(servers)
+		return CommandResult{Stdout: string(b)}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.registered["codex"] = true
+		return CommandResult{}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "remove" {
+		if !h.registered["codex"] {
+			return CommandResult{Stderr: "No MCP server named 'webtile-focus' found", ExitCode: 1}
+		}
+		h.registered["codex"] = false
+		return CommandResult{}
+	}
+	return CommandResult{Stderr: "unexpected codex args", ExitCode: 2}
+}
+
+func (h *fakeHarnessHost) handleGrok(args []string) CommandResult {
+	if len(args) >= 3 && args[0] == "mcp" && args[1] == "list" {
+		servers := map[string]any{"other": map[string]any{}}
+		if h.registered["grok"] {
+			servers["webtile-focus"] = map[string]any{}
+		}
+		b, _ := json.Marshal(map[string]any{"servers": servers})
+		return CommandResult{Stdout: string(b)}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.registered["grok"] = true
+		return CommandResult{}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "remove" {
+		h.registered["grok"] = false
+		return CommandResult{}
+	}
+	return CommandResult{Stderr: "unexpected grok args", ExitCode: 2}
+}
+
+func (h *fakeHarnessHost) handlePi(args []string, inCwd bool) CommandResult {
+	if len(args) >= 3 && args[0] == "mcp" && args[1] == "list" {
+		servers := []map[string]any{}
+		if h.registered["pi"] {
+			servers = append(servers, map[string]any{"name": "webtile-focus", "scope": "global"})
+		}
+		if inCwd && h.cwdOtherScope["pi"] != "" {
+			servers = append(servers, map[string]any{"name": "webtile-focus", "scope": h.cwdOtherScope["pi"]})
+		}
+		b, _ := json.Marshal(map[string]any{"servers": servers})
+		return CommandResult{Stdout: string(b)}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.registered["pi"] = true
+		return CommandResult{}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "remove" {
+		if !h.registered["pi"] {
+			return CommandResult{Stderr: `No global MCP server named "webtile-focus"`, ExitCode: 1}
+		}
+		h.registered["pi"] = false
+		return CommandResult{}
+	}
+	return CommandResult{Stderr: "unexpected pi args", ExitCode: 2}
+}
+
+func (h *fakeHarnessHost) handleOpencode(args []string) CommandResult {
+	if len(args) == 1 && args[0] == "--version" {
+		return CommandResult{Stdout: h.opencodeVersion + "\n"}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "list" {
+		out := "✓ other  connected\n"
+		if h.registered["opencode"] {
+			out += "✓ webtile-focus  connected\n"
+		}
+		return CommandResult{Stdout: out}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.registered["opencode"] = true
+		return CommandResult{}
+	}
+	return CommandResult{Stderr: "unexpected opencode args", ExitCode: 2}
+}
+
+func (h *fakeHarnessHost) run(opts Options) (code int, stdout, stderr string) {
+	var outBuf, errBuf bytes.Buffer
+	code = Run(h.t.Context(), opts, h.env(), &outBuf, &errBuf)
+	return code, outBuf.String(), errBuf.String()
+}
+
+func TestValidHarnesses(t *testing.T) {
+	got := ValidHarnesses()
+	want := []string{"claude", "codex", "grok", "pi", "opencode"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ValidHarnesses() = %v, want %v", got, want)
+	}
+	got[0] = "mutated"
+	if ValidHarnesses()[0] != "claude" {
+		t.Fatal("ValidHarnesses() returned a shared backing slice")
+	}
+}
+
+func TestUsageErrorsAndRootRefusal(t *testing.T) {
+	h := newFakeHarnessHost(t, "claude")
+
+	tests := []struct {
+		name    string
+		euid    int
+		opts    Options
+		wantErr string
+	}{
+		{
+			name:    "unknown harness",
+			euid:    1000,
+			opts:    Options{Harness: "claude,emacs"},
+			wantErr: `unknown harness "emacs"`,
+		},
+		{
+			name:    "invalid update-check",
+			euid:    1000,
+			opts:    Options{UpdateCheck: "daily"},
+			wantErr: `--update-check must be on or off`,
+		},
+		{
+			name:    "update-check with undo",
+			euid:    1000,
+			opts:    Options{UpdateCheck: "on", Undo: true},
+			wantErr: `--update-check cannot be used with --undo`,
+		},
+		{
+			name:    "invalid skill scope",
+			euid:    1000,
+			opts:    Options{Skill: "global"},
+			wantErr: `--skill must be user, project or off`,
+		},
+		{
+			name:    "root refused without allow-root",
+			euid:    0,
+			opts:    Options{Yes: true},
+			wantErr: `refuses to run as root`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h.euid = tt.euid
+			h.cmds = nil
+			code, _, stderr := h.run(tt.opts)
+			if code != ExitUsage {
+				t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitUsage, stderr)
+			}
+			if !strings.Contains(stderr, tt.wantErr) {
+				t.Fatalf("stderr = %q, want substring %q", stderr, tt.wantErr)
+			}
+			if len(h.cmds) != 0 {
+				t.Fatalf("expected zero commands on usage/root refusal, got %v", h.cmds)
+			}
+		})
+	}
+
+	// Root with AllowRoot: true succeeds.
+	h.euid = 0
+	code, _, stderr := h.run(Options{Yes: true, AllowRoot: true, Harness: "claude", Skill: SkillScopeOff})
+	if code != ExitOK {
+		t.Fatalf("AllowRoot exit code = %d (stderr=%q)", code, stderr)
+	}
+	if !h.registered["claude"] {
+		t.Fatal("expected claude to be registered with AllowRoot")
+	}
+}
+
+func TestDryRunAllFiveHarnesses(t *testing.T) {
+	h := newFakeHarnessHost(t, "claude", "codex", "grok", "pi", "opencode")
+
+	code, stdout, stderr := h.run(Options{DryRun: true})
+	if code != ExitOK {
+		t.Fatalf("dry-run exit code = %d (stderr=%q)", code, stderr)
+	}
+	if len(h.cmds) != 0 {
+		t.Fatalf("dry-run executed %d commands, want 0: %v", len(h.cmds), h.cmds)
+	}
+
+	wantLines := []string{
+		"claude mcp add --scope user webtile-focus -- webtile-focus mcp",
+		"codex mcp add webtile-focus -- webtile-focus mcp",
+		"grok mcp add webtile-focus -- webtile-focus mcp",
+		"pi mcp add webtile-focus -- webtile-focus mcp",
+		"opencode mcp add webtile-focus --global -- webtile-focus mcp",
+		filepath.Join(h.home, ".claude", "skills", "webtile-focus", "SKILL.md"),
+		filepath.Join(h.home, ".codex", "skills", "webtile-focus", "SKILL.md"),
+		filepath.Join(h.home, ".agents", "skills", "webtile-focus", "SKILL.md"),
+		filepath.Join(h.home, ".pi", "agent", "skills", "webtile-focus", "SKILL.md"),
+		"dry run: no tool command was run and no file was changed",
+	}
+	for _, want := range wantLines {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("dry-run stdout missing %q:\n%s", want, stdout)
+		}
+	}
+
+	// No skill or update-check files were created.
+	for _, rel := range []string{".claude", ".codex", ".agents", ".pi"} {
+		if _, err := os.Stat(filepath.Join(h.home, rel)); !os.IsNotExist(err) {
+			t.Errorf("dry-run created %s", rel)
+		}
+	}
+	if _, found, _ := selfupdate.ReadSetting(selfupdate.SettingPathIn(h.configDir)); found {
+		t.Fatal("dry-run wrote update-check setting")
+	}
+}
+
+func TestAddAlreadyAddedAndUndoAllFiveHarnesses(t *testing.T) {
+	h := newFakeHarnessHost(t, "claude", "codex", "grok", "pi", "opencode")
+
+	// 1. Add with --yes across all 5 harnesses.
+	code, stdout, stderr := h.run(Options{Yes: true})
+	if code != ExitOK {
+		t.Fatalf("add exit code = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+	}
+	for _, name := range ValidHarnesses() {
+		if !h.registered[name] {
+			t.Errorf("harness %s was not registered", name)
+		}
+	}
+
+	// Verify exact add command args for all 5 harnesses.
+	wantAddArgs := map[string][]string{
+		"claude":   {"mcp", "add", "--scope", "user", "webtile-focus", "--", "webtile-focus", "mcp"},
+		"codex":    {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
+		"grok":     {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
+		"pi":       {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
+		"opencode": {"mcp", "add", "webtile-focus", "--global", "--", "webtile-focus", "mcp"},
+	}
+	for bin, wantArgs := range wantAddArgs {
+		matched := false
+		for _, c := range h.cmds {
+			if c.bin == bin && reflect.DeepEqual(c.args, wantArgs) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			t.Errorf("missing expected add invocation for %s: want %v; recorded=%v", bin, wantArgs, h.cmds)
+		}
+	}
+
+	// Verify all 4 managed SKILL.md files exist with exact rendered bytes.
+	wantSkill := agentskill.Render("webtile-focus")
+	skillPaths := []string{
+		filepath.Join(h.home, ".claude", "skills", "webtile-focus", "SKILL.md"),
+		filepath.Join(h.home, ".codex", "skills", "webtile-focus", "SKILL.md"),
+		filepath.Join(h.home, ".agents", "skills", "webtile-focus", "SKILL.md"),
+		filepath.Join(h.home, ".pi", "agent", "skills", "webtile-focus", "SKILL.md"),
+	}
+	for _, p := range skillPaths {
+		got, err := os.ReadFile(p) //nolint:gosec // G304: test path in t.TempDir.
+		if err != nil {
+			t.Fatalf("missing skill file %s: %v", p, err)
+		}
+		if !bytes.Equal(got, wantSkill) {
+			t.Errorf("skill file %s content mismatch", p)
+		}
+	}
+
+	// Verify update-check setting was written on with --yes.
+	settingPath := selfupdate.SettingPathIn(h.configDir)
+	on, found, err := selfupdate.ReadSetting(settingPath)
+	if err != nil || !found || !on {
+		t.Fatalf("update-check setting = (on=%t, found=%t, err=%v), want on=true", on, found, err)
+	}
+
+	// 2. Second --yes run is idempotent: already added, skills up to date, zero add commands.
+	h.cmds = nil
+	code, stdout, stderr = h.run(Options{Yes: true})
+	if code != ExitOK {
+		t.Fatalf("rerun exit code = %d (stderr=%q)", code, stderr)
+	}
+	for _, c := range h.cmds {
+		if len(c.args) >= 2 && c.args[1] == "add" {
+			t.Fatalf("rerun unexpectedly ran add: %+v", c)
+		}
+	}
+	if !strings.Contains(stdout, "already added, not touched") || !strings.Contains(stdout, "up to date") {
+		t.Fatalf("rerun stdout missing idempotency lines:\n%s", stdout)
+	}
+
+	// 3. --yes --undo removes 4 CLIs, prints manual removal for opencode, deletes all 4 skills and update-check.json.
+	h.cmds = nil
+	code, stdout, stderr = h.run(Options{Yes: true, Undo: true})
+	if code != ExitOK {
+		t.Fatalf("undo exit code = %d (stderr=%q)", code, stderr)
+	}
+	for _, name := range []string{"claude", "codex", "grok", "pi"} {
+		if h.registered[name] {
+			t.Errorf("harness %s still registered after undo", name)
+		}
+	}
+	if !strings.Contains(stdout, "opencode (opencode): by hand") {
+		t.Fatalf("undo stdout missing manual opencode removal note:\n%s", stdout)
+	}
+	for _, p := range skillPaths {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("skill file %s still exists after undo", p)
+		}
+		if _, err := os.Stat(filepath.Dir(p)); !os.IsNotExist(err) {
+			t.Errorf("empty skill dir %s still exists after undo", filepath.Dir(p))
+		}
+	}
+	if _, found, _ := selfupdate.ReadSetting(settingPath); found {
+		t.Fatal("update-check.json still exists after undo")
+	}
+}
+
+func TestOpencodeVersionGateAndOtherScopeNotes(t *testing.T) {
+	h := newFakeHarnessHost(t, "claude", "codex", "pi", "opencode")
+	h.opencodeVersion = "2.2.9"
+	h.cwdOtherScope["claude"] = "Local"
+	h.cwdOtherScope["codex"] = "project"
+	h.cwdOtherScope["pi"] = "project"
+
+	code, stdout, stderr := h.run(Options{Yes: true, Skill: SkillScopeOff, UpdateCheck: "off"})
+	if code != ExitOK {
+		t.Fatalf("exit code = %d (stderr=%q)", code, stderr)
+	}
+	if h.registered["opencode"] {
+		t.Fatal("opencode 2.2.9 should have been gated and skipped")
+	}
+	if !strings.Contains(stdout, "opencode 2.2.9 is older than 2.3") {
+		t.Fatalf("stdout missing opencode version gate message:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "webtile-focus is also in local scope") {
+		t.Fatalf("stdout missing Claude local scope note:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "webtile-focus is also in project scope") {
+		t.Fatalf("stdout missing project scope note:\n%s", stdout)
+	}
+}
+
+func TestCursorFallbackPreservesKeysCreatesBackupAndUndoes(t *testing.T) {
+	h := newFakeHarnessHost(t) // grok is NOT on PATH
+	cursorDir := filepath.Join(h.home, ".cursor")
+	if err := os.MkdirAll(cursorDir, 0o755); err != nil { //nolint:gosec // G301: test dir in t.TempDir.
+		t.Fatal(err)
+	}
+	mcpPath := filepath.Join(cursorDir, "mcp.json")
+	original := "{\n  \"theme\": \"dark\",\n  \"bigInt\": 9007199254740993,\n  \"url\": \"https://example.com/?a=1&b=2\",\n  \"mcpServers\": {\n    \"existing\": {\"command\": \"npx\", \"args\": [\"server\"]}\n  }\n}\n"
+	if err := os.WriteFile(mcpPath, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add via Cursor fallback.
+	code, stdout, stderr := h.run(Options{Yes: true, Harness: "grok", UpdateCheck: "off"})
+	if code != ExitOK {
+		t.Fatalf("cursor add exit code = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+	}
+
+	// Backup file must match original byte-for-byte.
+	backupPath := mcpPath + ".webtile-focus-backup-20261210T050000Z"
+	backupBytes, err := os.ReadFile(backupPath) //nolint:gosec // G304: test path in t.TempDir.
+	if err != nil {
+		t.Fatalf("backup missing at %s: %v", backupPath, err)
+	}
+	if string(backupBytes) != original {
+		t.Fatalf("backup content mismatch:\ngot:  %q\nwant: %q", string(backupBytes), original)
+	}
+
+	// Updated file preserves all existing keys, exact numbers, unescaped &, and adds webtile-focus.
+	updatedBytes, err := os.ReadFile(mcpPath) //nolint:gosec // G304: test path in t.TempDir.
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedText := string(updatedBytes)
+	for _, want := range []string{
+		`"theme": "dark"`,
+		`"bigInt": 9007199254740993`,
+		`"url": "https://example.com/?a=1&b=2"`,
+		`"existing"`,
+		`"webtile-focus"`,
+		`"command": "webtile-focus"`,
+	} {
+		if !strings.Contains(updatedText, want) {
+			t.Errorf("updated mcp.json missing %q:\n%s", want, updatedText)
+		}
+	}
+
+	// Cursor fallback also installs .agents/skills/webtile-focus/SKILL.md.
+	agentSkillPath := filepath.Join(h.home, ".agents", "skills", "webtile-focus", "SKILL.md")
+	if _, err := os.Stat(agentSkillPath); err != nil {
+		t.Fatalf("expected agent skill at %s: %v", agentSkillPath, err)
+	}
+
+	// Advance clock so undo backup name is distinct, then run --undo.
+	h.now = h.now.Add(time.Minute)
+	code, stdout, stderr = h.run(Options{Yes: true, Undo: true, Harness: "grok"})
+	if code != ExitOK {
+		t.Fatalf("cursor undo exit code = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+	}
+	afterUndo, err := os.ReadFile(mcpPath) //nolint:gosec // G304: test path in t.TempDir.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(afterUndo), `"webtile-focus"`) {
+		t.Fatalf("webtile-focus still in mcp.json after undo:\n%s", afterUndo)
+	}
+	if !strings.Contains(string(afterUndo), `"existing"`) || !strings.Contains(string(afterUndo), `"theme": "dark"`) {
+		t.Fatalf("undo dropped unrelated keys:\n%s", afterUndo)
+	}
+
+	// Malformed JSON fails without touching the file.
+	if err := os.WriteFile(mcpPath, []byte("{bad-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ = h.run(Options{Yes: true, Harness: "grok", Skill: SkillScopeOff, UpdateCheck: "off"})
+	if code != ExitFailure {
+		t.Fatalf("malformed mcp.json exit code = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stdout, "is not a JSON object") {
+		t.Fatalf("stdout missing malformed JSON error:\n%s", stdout)
+	}
+	stillBad, _ := os.ReadFile(mcpPath) //nolint:gosec // G304: test path in t.TempDir.
+	if string(stillBad) != "{bad-json" {
+		t.Fatal("malformed mcp.json was modified")
+	}
+
+	// Dangling symlink fails cleanly without creating target or modifying link.
+	if runtime.GOOS != "windows" {
+		if err := os.Remove(mcpPath); err != nil {
+			t.Fatal(err)
+		}
+		danglingTarget := filepath.Join(cursorDir, "does-not-exist.json")
+		if err := os.Symlink(danglingTarget, mcpPath); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, _ = h.run(Options{Yes: true, Harness: "grok", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitFailure {
+			t.Fatalf("dangling symlink exit code = %d, want %d", code, ExitFailure)
+		}
+		if !strings.Contains(stdout, "symlink that cannot be followed") {
+			t.Fatalf("stdout missing symlink refusal:\n%s", stdout)
+		}
+		if _, err := os.Stat(danglingTarget); !os.IsNotExist(err) {
+			t.Fatal("dangling symlink target was unexpectedly created")
+		}
+	}
+}
+
+func TestSkillUpdateForeignSkipSymlinkSkipAndProjectScope(t *testing.T) {
+	t.Run("update stale managed skill and preserve sibling on undo", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "claude")
+		// Simulate binary not on PATH so skill embeds full exe path first.
+		delete(h.onPath, "webtile-focus")
+
+		code, _, stderr := h.run(Options{Yes: true, Harness: "claude", UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("first add exit code = %d (stderr=%q)", code, stderr)
+		}
+		skillPath := filepath.Join(h.home, ".claude", "skills", "webtile-focus", "SKILL.md")
+		firstBytes, err := os.ReadFile(skillPath) //nolint:gosec // G304: test path in t.TempDir.
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(firstBytes), h.exePath) {
+			t.Fatalf("expected non-PATH exe path in skill:\n%s", firstBytes)
+		}
+
+		// Now put webtile-focus on PATH -> rerun should update (rewrite) the managed skill.
+		h.onPath["webtile-focus"] = h.exePath
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "claude", UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("update exit code = %d (stderr=%q)", code, stderr)
+		}
+		if !strings.Contains(stdout, "updated") {
+			t.Fatalf("expected skill update message in stdout:\n%s", stdout)
+		}
+		secondBytes, err := os.ReadFile(skillPath) //nolint:gosec // G304: test path in t.TempDir.
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(secondBytes, agentskill.Render("webtile-focus")) {
+			t.Fatal("updated skill did not match bare-command render")
+		}
+
+		// Add a sibling user file in the skill folder, then undo: SKILL.md removed, dir preserved.
+		sibling := filepath.Join(filepath.Dir(skillPath), "notes.txt")
+		if err := os.WriteFile(sibling, []byte("keep me"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, _, stderr = h.run(Options{Yes: true, Undo: true, Harness: "claude"})
+		if code != ExitOK {
+			t.Fatalf("undo exit code = %d (stderr=%q)", code, stderr)
+		}
+		if _, err := os.Stat(skillPath); !os.IsNotExist(err) {
+			t.Fatal("SKILL.md should be deleted on undo")
+		}
+		if _, err := os.Stat(sibling); err != nil {
+			t.Fatalf("sibling file should remain intact: %v", err)
+		}
+	})
+
+	t.Run("foreign SKILL.md is preserved on add and undo", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "codex")
+		skillPath := filepath.Join(h.home, ".codex", "skills", "webtile-focus", "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil { //nolint:gosec // G301: test dir in t.TempDir.
+			t.Fatal(err)
+		}
+		foreignContent := "# Custom user skill without marker\n"
+		if err := os.WriteFile(skillPath, []byte(foreignContent), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "codex", UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("add exit code = %d (stderr=%q)", code, stderr)
+		}
+		if !strings.Contains(stdout, "was not written by setup, not touched") {
+			t.Fatalf("stdout missing foreign skip note:\n%s", stdout)
+		}
+		got, _ := os.ReadFile(skillPath) //nolint:gosec // G304: test path in t.TempDir.
+		if string(got) != foreignContent {
+			t.Fatal("foreign SKILL.md was modified on add")
+		}
+
+		code, stdout, stderr = h.run(Options{Yes: true, Undo: true, Harness: "codex"})
+		if code != ExitOK {
+			t.Fatalf("undo exit code = %d (stderr=%q)", code, stderr)
+		}
+		if !strings.Contains(stdout, "was not written by setup, not touched") {
+			t.Fatalf("undo stdout missing foreign skip note:\n%s", stdout)
+		}
+		got, _ = os.ReadFile(skillPath) //nolint:gosec // G304: test path in t.TempDir.
+		if string(got) != foreignContent {
+			t.Fatal("foreign SKILL.md was modified or deleted on undo")
+		}
+	})
+
+	t.Run("symlink file and symlink dir are skipped", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink creation requires elevated privileges on Windows")
+		}
+		h := newFakeHarnessHost(t, "claude", "pi")
+
+		// 1. Symlink at SKILL.md for claude.
+		claudeDir := filepath.Join(h.home, ".claude", "skills", "webtile-focus")
+		if err := os.MkdirAll(claudeDir, 0o755); err != nil { //nolint:gosec // G301: test dir.
+			t.Fatal(err)
+		}
+		outsideFile := filepath.Join(h.home, "outside.md")
+		if err := os.WriteFile(outsideFile, []byte("do not touch"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideFile, filepath.Join(claudeDir, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+
+		// 2. Symlink at webtile-focus directory for pi.
+		piSkillsParent := filepath.Join(h.home, ".pi", "agent", "skills")
+		if err := os.MkdirAll(piSkillsParent, 0o755); err != nil { //nolint:gosec // G301: test dir.
+			t.Fatal(err)
+		}
+		outsideDir := filepath.Join(h.home, "outside-dir")
+		if err := os.MkdirAll(outsideDir, 0o755); err != nil { //nolint:gosec // G301: test dir.
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideDir, filepath.Join(piSkillsParent, "webtile-focus")); err != nil {
+			t.Fatal(err)
+		}
+
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "claude,pi", UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("exit code = %d (stderr=%q)", code, stderr)
+		}
+		if strings.Count(stdout, "is a link, not touched") != 2 {
+			t.Fatalf("expected 2 symlink skips in stdout:\n%s", stdout)
+		}
+		gotOutside, _ := os.ReadFile(outsideFile) //nolint:gosec // G304: test path.
+		if string(gotOutside) != "do not touch" {
+			t.Fatal("symlink target file was modified")
+		}
+		if _, err := os.Stat(filepath.Join(outsideDir, "SKILL.md")); !os.IsNotExist(err) {
+			t.Fatal("symlink target directory was written into")
+		}
+	})
+
+	t.Run("project scope writes bare command into cwd", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "claude")
+		delete(h.onPath, "webtile-focus") // non-PATH binary, yet project skill must use bare command
+		code, _, stderr := h.run(Options{Yes: true, Harness: "claude", Skill: SkillScopeProject, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("project skill exit code = %d (stderr=%q)", code, stderr)
+		}
+		projSkill := filepath.Join(h.cwd, ".claude", "skills", "webtile-focus", "SKILL.md")
+		got, err := os.ReadFile(projSkill) //nolint:gosec // G304: test path.
+		if err != nil {
+			t.Fatalf("project skill missing: %v", err)
+		}
+		if !bytes.Equal(got, agentskill.Render("webtile-focus")) {
+			t.Fatal("project skill should use bare command name")
+		}
+	})
+}
+
+func TestInteractivePromptAndUpdateCheckFlags(t *testing.T) {
+	t.Run("no terminal without yes leaves everything unchanged with rerun hint", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "claude")
+		code, stdout, _ := h.run(Options{Harness: "claude"})
+		if code != ExitOK {
+			t.Fatalf("exit code = %d", code)
+		}
+		if h.registered["claude"] {
+			t.Fatal("claude should not be registered without terminal or --yes")
+		}
+		if !strings.Contains(stdout, "No terminal to answer on") || !strings.Contains(stdout, "--yes") {
+			t.Fatalf("missing no-terminal hint:\n%s", stdout)
+		}
+	})
+
+	t.Run("interactive yes adds tool and answers update-check question", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "claude")
+		ans := "y\nn\n"
+		h.terminalInput = &ans
+		code, _, stderr := h.run(Options{Harness: "claude", Skill: SkillScopeOff})
+		if code != ExitOK {
+			t.Fatalf("exit code = %d (stderr=%q)", code, stderr)
+		}
+		if !h.registered["claude"] {
+			t.Fatal("expected claude registered after answering y")
+		}
+		on, found, err := selfupdate.ReadSetting(selfupdate.SettingPathIn(h.configDir))
+		if err != nil || !found || on {
+			t.Fatalf("update-check after n = (on=%t, found=%t, err=%v), want on=false", on, found, err)
+		}
+	})
+
+	t.Run("explicit update-check=on and off plus env var notice", func(t *testing.T) {
+		h := newFakeHarnessHost(t)
+		settingPath := selfupdate.SettingPathIn(h.configDir)
+
+		code, stdout, _ := h.run(Options{UpdateCheck: "on", Skill: SkillScopeOff})
+		if code != ExitOK {
+			t.Fatalf("update-check=on exit = %d", code)
+		}
+		on, found, _ := selfupdate.ReadSetting(settingPath)
+		if !found || !on || !strings.Contains(stdout, "update check: on, saved in") {
+			t.Fatalf("after --update-check=on: on=%t found=%t stdout=%q", on, found, stdout)
+		}
+
+		h.envVars[selfupdate.EnvVar] = "off"
+		code, stdout, _ = h.run(Options{UpdateCheck: "off", Skill: SkillScopeOff})
+		if code != ExitOK {
+			t.Fatalf("update-check=off exit = %d", code)
+		}
+		on, found, _ = selfupdate.ReadSetting(settingPath)
+		if !found || on || !strings.Contains(stdout, selfupdate.EnvVar+"=off still decides") {
+			t.Fatalf("after --update-check=off with env: on=%t found=%t stdout=%q", on, found, stdout)
+		}
+	})
+}
+
+func TestCheckHarnesses(t *testing.T) {
+	h := newFakeHarnessHost(t, "claude", "codex", "pi")
+	h.registered["claude"] = true
+	h.cwdOtherScope["codex"] = "project"
+
+	// Set up Cursor fallback for grok (grok CLI is not installed).
+	cursorDir := filepath.Join(h.home, ".cursor")
+	if err := os.MkdirAll(cursorDir, 0o755); err != nil { //nolint:gosec // G301: test dir.
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cursorDir, "mcp.json"), []byte(`{"mcpServers":{"webtile-focus":{"command":"webtile-focus","args":["mcp"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write a managed skill for claude only.
+	if err := writeSkillFile(h.home, claudeSkillsDir, agentskill.Render("webtile-focus")); err != nil {
+		t.Fatal(err)
+	}
+
+	statuses := CheckHarnesses(t.Context(), h.env())
+	if len(statuses) != 5 {
+		t.Fatalf("len(statuses) = %d, want 5", len(statuses))
+	}
+	byName := make(map[string]HarnessStatus, len(statuses))
+	for _, s := range statuses {
+		byName[s.Name] = s
+	}
+
+	// claude: installed via cli, connected, skill installed
+	if s := byName["claude"]; !s.Installed || !s.Connected || s.Via != "cli" || !s.SkillInstalled || s.Err != nil {
+		t.Errorf("claude status = %+v", s)
+	}
+	// codex: installed via cli, not connected globally, found in project scope
+	if s := byName["codex"]; !s.Installed || s.Connected || s.OtherScope != "project" || s.SkillInstalled || s.Err != nil {
+		t.Errorf("codex status = %+v", s)
+	}
+	// grok: installed via cursor-json, connected
+	if s := byName["grok"]; !s.Installed || !s.Connected || s.Via != "cursor-json" || s.Err != nil {
+		t.Errorf("grok status = %+v", s)
+	}
+	// pi: installed via cli, not connected
+	if s := byName["pi"]; !s.Installed || s.Connected || s.Via != "cli" || s.Err != nil {
+		t.Errorf("pi status = %+v", s)
+	}
+	// opencode: not installed
+	if s := byName["opencode"]; s.Installed || s.Connected || s.Via != "" || s.Err != nil {
+		t.Errorf("opencode status = %+v", s)
+	}
+}
+
+func TestProjectSkillRejectsIntermediateAncestorSymlinksInstallAndUndo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privileges on Windows")
+	}
+
+	t.Run("symlink at .claude/skills blocks install and undo outside project root", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "claude")
+		outsideDir := filepath.Join(t.TempDir(), "outside-skills")
+		if err := os.MkdirAll(outsideDir, 0o755); err != nil { //nolint:gosec // G301: test dir in t.TempDir.
+			t.Fatal(err)
+		}
+		claudeParent := filepath.Join(h.cwd, ".claude")
+		if err := os.MkdirAll(claudeParent, 0o755); err != nil { //nolint:gosec // G301: test dir in t.TempDir.
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideDir, filepath.Join(claudeParent, "skills")); err != nil {
+			t.Fatal(err)
+		}
+
+		// Install must refuse the symlinked ancestor and create nothing outside the project root.
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "claude", Skill: SkillScopeProject, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("install exit code = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+		}
+		if !strings.Contains(stdout, "is a link, not touched") {
+			t.Fatalf("expected symlink refusal in stdout:\n%s", stdout)
+		}
+		outsideSkillDir := filepath.Join(outsideDir, agentskill.Name)
+		if _, err := os.Stat(outsideSkillDir); !os.IsNotExist(err) {
+			t.Fatalf("install created directory outside project root: %s", outsideSkillDir)
+		}
+
+		// Direct writeSkillFile must also reject the intermediate symlink.
+		if err := writeSkillFile(h.cwd, claudeSkillsDir, agentskill.Render("webtile-focus")); err == nil || !strings.Contains(err.Error(), "is a link") {
+			t.Fatalf("writeSkillFile error = %v, want link rejection", err)
+		}
+
+		// Pre-seed a real managed SKILL.md inside outsideDir and verify --undo never deletes it.
+		if err := os.MkdirAll(outsideSkillDir, 0o755); err != nil { //nolint:gosec // G301: test dir in t.TempDir.
+			t.Fatal(err)
+		}
+		outsideSkill := filepath.Join(outsideSkillDir, agentskill.FileName)
+		managedBytes := agentskill.Render("webtile-focus")
+		if err := os.WriteFile(outsideSkill, managedBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		code, stdout, stderr = h.run(Options{Yes: true, Undo: true, Harness: "claude", Skill: SkillScopeProject})
+		if code != ExitOK {
+			t.Fatalf("undo exit code = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+		}
+		if !strings.Contains(stdout, "is a link, not touched") {
+			t.Fatalf("expected symlink refusal on undo in stdout:\n%s", stdout)
+		}
+		got, err := os.ReadFile(outsideSkill) //nolint:gosec // G304: test path in t.TempDir.
+		if err != nil {
+			t.Fatalf("undo deleted managed skill outside project root: %v", err)
+		}
+		if !bytes.Equal(got, managedBytes) {
+			t.Fatal("undo modified managed skill outside project root")
+		}
+	})
+
+	t.Run("symlink at top-level .claude blocks install and undo", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "claude")
+		outsideClaude := filepath.Join(t.TempDir(), "outside-claude")
+		if err := os.MkdirAll(outsideClaude, 0o755); err != nil { //nolint:gosec // G301: test dir in t.TempDir.
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outsideClaude, filepath.Join(h.cwd, ".claude")); err != nil {
+			t.Fatal(err)
+		}
+
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "claude", Skill: SkillScopeProject, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("install exit code = %d (stderr=%q)", code, stderr)
+		}
+		if !strings.Contains(stdout, "is a link, not touched") {
+			t.Fatalf("expected top-level .claude symlink skip:\n%s", stdout)
+		}
+		if _, err := os.Stat(filepath.Join(outsideClaude, "skills")); !os.IsNotExist(err) {
+			t.Fatal("install created skills directory through top-level .claude symlink")
+		}
+	})
+}
+
+func TestSetupHelperProcess(_ *testing.T) {
+	if os.Getenv("FOCUS_SETUP_TEST_HELPER") != "1" {
+		return
+	}
+	mode := ""
+	for i, arg := range os.Args {
+		if arg == "--" && i+1 < len(os.Args) {
+			mode = os.Args[i+1]
+			break
+		}
+	}
+	switch mode {
+	case "print-env":
+		_, _ = fmt.Fprintf(os.Stdout, "TOKEN=%s\nKEEP=%s\n", os.Getenv("WEBTILE_FOCUS_AUTH_TOKEN"), os.Getenv("FOCUS_TEST_KEEP_VAR"))
+		os.Exit(0)
+	case "exit-code":
+		_, _ = io.WriteString(os.Stderr, "expected failure")
+		os.Exit(7)
+	case "sleep":
+		time.Sleep(5 * time.Second)
+		os.Exit(0)
+	default:
+		os.Exit(2)
+	}
+}
+
+func TestDefaultRunCommandSecurityAndContext(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	t.Setenv("FOCUS_SETUP_TEST_HELPER", "1")
+	t.Setenv("WEBTILE_FOCUS_AUTH_TOKEN", "super-secret-token")
+	t.Setenv("FOCUS_TEST_KEEP_VAR", "kept-value")
+
+	t.Run("scrubs WEBTILE_* secrets from child environment", func(t *testing.T) {
+		res, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "print-env"})
+		if err != nil {
+			t.Fatalf("defaultRunCommand: %v", err)
+		}
+		if res.ExitCode != 0 {
+			t.Fatalf("ExitCode = %d, want 0 (stderr=%q)", res.ExitCode, res.Stderr)
+		}
+		if strings.Contains(res.Stdout, "super-secret-token") {
+			t.Fatalf("child inherited WEBTILE_FOCUS_AUTH_TOKEN: %q", res.Stdout)
+		}
+		if !strings.Contains(res.Stdout, "TOKEN=\n") || !strings.Contains(res.Stdout, "KEEP=kept-value\n") {
+			t.Fatalf("unexpected child env output: %q", res.Stdout)
+		}
+	})
+
+	t.Run("returns non-zero exit code without error", func(t *testing.T) {
+		res, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "exit-code"})
+		if err != nil {
+			t.Fatalf("defaultRunCommand returned error for exit status: %v", err)
+		}
+		if res.ExitCode != 7 {
+			t.Fatalf("ExitCode = %d, want 7", res.ExitCode)
+		}
+		if !strings.Contains(res.Stderr, "expected failure") {
+			t.Fatalf("Stderr = %q, want expected failure", res.Stderr)
+		}
+	})
+
+	t.Run("preserves context.Canceled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		_, err := defaultRunCommand(ctx, t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "sleep"})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want errors.Is(context.Canceled)", err)
+		}
+	})
+
+	t.Run("preserves context.DeadlineExceeded", func(t *testing.T) {
+		origTimeout := setupToolTimeout
+		setupToolTimeout = 120 * time.Millisecond
+		t.Cleanup(func() { setupToolTimeout = origTimeout })
+
+		_, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "sleep"})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want errors.Is(context.DeadlineExceeded)", err)
+		}
+	})
+}
+
+func TestDecodeCursorMCPAndBackupSecurity(t *testing.T) {
+	t.Run("UTF-8 BOM decodes cleanly", func(t *testing.T) {
+		raw := append([]byte("\xef\xbb\xbf"), []byte(`{"mcpServers":{"existing":{"command":"npx"}}}`)...)
+		doc, err := decodeCursorMCP(raw)
+		if err != nil {
+			t.Fatalf("decodeCursorMCP with BOM: %v", err)
+		}
+		f := cursorMCPFile{path: "mcp.json", doc: doc}
+		servers, err := f.servers()
+		if err != nil {
+			t.Fatalf("servers: %v", err)
+		}
+		if _, ok := servers["existing"]; !ok {
+			t.Fatalf("missing existing server in %+v", servers)
+		}
+	})
+
+	t.Run("trailing JSON tokens rejected", func(t *testing.T) {
+		if _, err := decodeCursorMCP([]byte(`{"a":1}{"b":2}`)); err == nil || !strings.Contains(err.Error(), "data follows") {
+			t.Fatalf("trailing tokens err = %v, want data follows", err)
+		}
+	})
+
+	t.Run("null and non-object top-level values rejected", func(t *testing.T) {
+		for _, raw := range []string{"null", `["array"]`, `"string"`, `42`} {
+			if _, err := decodeCursorMCP([]byte(raw)); err == nil {
+				t.Errorf("decodeCursorMCP(%s) succeeded, want error", raw)
+			}
+		}
+	})
+
+	t.Run("null or non-object mcpServers rejected", func(t *testing.T) {
+		for _, raw := range []string{`{"mcpServers":null}`, `{"mcpServers":["a"]}`, `{"mcpServers":"bad"}`} {
+			doc, err := decodeCursorMCP([]byte(raw))
+			if err != nil {
+				t.Fatalf("decodeCursorMCP(%s): %v", raw, err)
+			}
+			f := cursorMCPFile{path: "mcp.json", doc: doc}
+			if _, err := f.servers(); err == nil || !strings.Contains(err.Error(), "mcpServers is not a JSON object") {
+				t.Errorf("servers(%s) err = %v, want mcpServers is not a JSON object", raw, err)
+			}
+		}
+	})
+
+	t.Run("backup file forces 0600 permissions even when source is 0644", func(t *testing.T) {
+		dir := t.TempDir()
+		mcpPath := filepath.Join(dir, "mcp.json")
+		if err := os.WriteFile(mcpPath, []byte(`{"mcpServers":{"secret":{"env":{"API_KEY":"xyz"}}}}`), 0o644); err != nil { //nolint:gosec // G306: intentionally loose fixture to test backup tightening.
+			t.Fatal(err)
+		}
+		file, err := loadCursorMCP(mcpPath)
+		if err != nil {
+			t.Fatalf("loadCursorMCP: %v", err)
+		}
+		updated, err := file.withServer(cursorEntry("webtile-focus"))
+		if err != nil {
+			t.Fatalf("withServer: %v", err)
+		}
+		backup, err := updated.save(time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatalf("save: %v", err)
+		}
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(backup)
+			if err != nil {
+				t.Fatalf("stat backup: %v", err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("backup mode = %o, want 0600", info.Mode().Perm())
+			}
+		}
+	})
+
+	t.Run("loadCursorMCP rejects files exceeding maxCursorMCPBytes", func(t *testing.T) {
+		dir := t.TempDir()
+		mcpPath := filepath.Join(dir, "mcp.json")
+		oversized := bytes.Repeat([]byte(" "), maxCursorMCPBytes+16)
+		oversized[0] = '{'
+		oversized[len(oversized)-1] = '}'
+		if err := os.WriteFile(mcpPath, oversized, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadCursorMCP(mcpPath); err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("loadCursorMCP oversized err = %v, want exceeds error", err)
+		}
+	})
+}

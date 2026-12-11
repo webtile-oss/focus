@@ -1,0 +1,680 @@
+{
+  "gate": "G1 harness check",
+  "benchmark": "MTEB(Code, v1), 12 tasks, NDCG@10 x100",
+  "published_source": "https://github.com/embeddings-benchmark/results (main branch, fetched 2026-12-09)",
+  "rule": "each gated model's 12-task mean within 0.3 points of the published mean",
+  "pass": true,
+  "models": {
+    "minishlab/potion-code-16M-v2": {
+      "local_run": "minishlab/potion-code-16M-v2",
+      "local_revision": "d3daf3e31f36d78f75913030b8bdf4a505d5b833",
+      "published_path": "minishlab__potion-code-16M-v2/d3daf3e31f36d78f75913030b8bdf4a505d5b833",
+      "n_tasks_local": 12,
+      "local_mean": 41.874,
+      "published_mean_recomputed": 41.889,
+      "published_mean_quoted": 41.89,
+      "delta_mean": -0.015,
+      "tolerance": 0.3,
+      "pass": true,
+      "per_task": {
+        "AppsRetrieval": {
+          "local": 5.186,
+          "published": 5.189,
+          "delta": -0.003,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+          "published_dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+          "published_mteb_version": "2.16.3"
+        },
+        "COIRCodeSearchNetRetrieval": {
+          "local": 46.364,
+          "published": 46.366,
+          "delta": -0.002,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "667a2e235be1bae585b8e221d038f0b455ecd825",
+          "published_dataset_revision": "4adc7bc41202b5c13543c9c886a25f340634dab3",
+          "published_mteb_version": "2.16.3"
+        },
+        "CodeEditSearchRetrieval": {
+          "local": 46.473,
+          "published": 46.475,
+          "delta": -0.002,
+          "local_split": [
+            "train"
+          ],
+          "published_split": "train",
+          "local_dataset_revision": "73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+          "published_dataset_revision": "4e51c66e0939303f6928472f13ad0848b2a3f4c0",
+          "published_mteb_version": "2.26.16"
+        },
+        "CodeFeedbackMT": {
+          "local": 37.982,
+          "published": 38.023,
+          "delta": -0.041,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+          "published_dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+          "published_mteb_version": "2.16.3"
+        },
+        "CodeFeedbackST": {
+          "local": 53.227,
+          "published": 53.22,
+          "delta": 0.007,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+          "published_dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+          "published_mteb_version": "2.16.3"
+        },
+        "CodeSearchNetCCRetrieval": {
+          "local": 43.662,
+          "published": 43.661,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+          "published_dataset_revision": "6e1effa2c03723c5fde48ee912b5ee08d4f211e8",
+          "published_mteb_version": "2.16.3"
+        },
+        "CodeSearchNetRetrieval": {
+          "local": 65.43,
+          "published": 65.429,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+          "published_dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+          "published_mteb_version": "2.26.16"
+        },
+        "CodeTransOceanContest": {
+          "local": 43.658,
+          "published": 43.658,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+          "published_dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+          "published_mteb_version": "2.16.3"
+        },
+        "CodeTransOceanDL": {
+          "local": 32.639,
+          "published": 32.644,
+          "delta": -0.005,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+          "published_dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+          "published_mteb_version": "2.16.3"
+        },
+        "CosQA": {
+          "local": 24.167,
+          "published": 24.362,
+          "delta": -0.195,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+          "published_dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+          "published_mteb_version": "2.16.3"
+        },
+        "StackOverflowQA": {
+          "local": 59.58,
+          "published": 59.567,
+          "delta": 0.013,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+          "published_dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+          "published_mteb_version": "2.16.3"
+        },
+        "SyntheticText2SQL": {
+          "local": 44.119,
+          "published": 44.071,
+          "delta": 0.048,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+          "published_dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+          "published_mteb_version": "2.16.3"
+        }
+      },
+      "local_wallclock_s": 1097.6,
+      "local_packages": {
+        "mteb": "2.28.2",
+        "torch": "2.15.0",
+        "transformers": "5.27.0",
+        "sentence-transformers": "6.3.0",
+        "model2vec": "0.12.1",
+        "bm25s": "0.3.17",
+        "PyStemmer": "3.2.1",
+        "datasets": "5.2.0"
+      }
+    },
+    "mteb/baseline-bm25s@0_1_10": {
+      "local_run": "mteb/baseline-bm25s@0_1_10",
+      "local_revision": "0_1_10",
+      "published_path": "mteb__baseline-bm25s/0_1_10",
+      "n_tasks_local": 12,
+      "local_mean": 44.412,
+      "published_mean_recomputed": 44.412,
+      "published_mean_quoted": 44.41,
+      "delta_mean": 0.0,
+      "tolerance": 0.3,
+      "pass": true,
+      "per_task": {
+        "AppsRetrieval": {
+          "local": 4.764,
+          "published": 4.764,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+          "published_dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+          "published_mteb_version": "1.38.49"
+        },
+        "COIRCodeSearchNetRetrieval": {
+          "local": 40.862,
+          "published": 40.861,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "667a2e235be1bae585b8e221d038f0b455ecd825",
+          "published_dataset_revision": "4adc7bc41202b5c13543c9c886a25f340634dab3",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeEditSearchRetrieval": {
+          "local": 49.848,
+          "published": 49.848,
+          "delta": 0.0,
+          "local_split": [
+            "train"
+          ],
+          "published_split": "train",
+          "local_dataset_revision": "73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+          "published_dataset_revision": "4e51c66e0939303f6928472f13ad0848b2a3f4c0",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeFeedbackMT": {
+          "local": 59.188,
+          "published": 59.188,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+          "published_dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeFeedbackST": {
+          "local": 68.147,
+          "published": 68.147,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+          "published_dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeSearchNetCCRetrieval": {
+          "local": 53.969,
+          "published": 53.97,
+          "delta": -0.001,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+          "published_dataset_revision": "6e1effa2c03723c5fde48ee912b5ee08d4f211e8",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeSearchNetRetrieval": {
+          "local": 60.016,
+          "published": 60.011,
+          "delta": 0.005,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+          "published_dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeTransOceanContest": {
+          "local": 47.782,
+          "published": 47.782,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+          "published_dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeTransOceanDL": {
+          "local": 34.418,
+          "published": 34.418,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+          "published_dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+          "published_mteb_version": "2.10.8"
+        },
+        "CosQA": {
+          "local": 18.75,
+          "published": 18.75,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+          "published_dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+          "published_mteb_version": "2.10.8"
+        },
+        "StackOverflowQA": {
+          "local": 70.26,
+          "published": 70.26,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+          "published_dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+          "published_mteb_version": "2.10.8"
+        },
+        "SyntheticText2SQL": {
+          "local": 24.94,
+          "published": 24.941,
+          "delta": -0.001,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+          "published_dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+          "published_mteb_version": "2.10.8"
+        }
+      },
+      "local_wallclock_s": 931.8,
+      "local_packages": {
+        "mteb": "2.28.2",
+        "torch": "2.15.0",
+        "transformers": "5.27.0",
+        "sentence-transformers": "6.3.0",
+        "model2vec": "0.12.1",
+        "bm25s": "0.3.17",
+        "PyStemmer": "3.2.1",
+        "datasets": "5.2.0"
+      }
+    }
+  },
+  "info_runs": {
+    "mteb/baseline-bm25s": {
+      "local_run": "mteb/baseline-bm25s",
+      "local_revision": "0_5_0",
+      "published_path": "mteb__baseline-bm25s/0_1_10",
+      "n_tasks_local": 12,
+      "local_mean": 42.925,
+      "published_mean_recomputed": 44.412,
+      "published_mean_quoted": 44.41,
+      "delta_mean": -1.486,
+      "tolerance": 0.3,
+      "pass": false,
+      "per_task": {
+        "AppsRetrieval": {
+          "local": 4.764,
+          "published": 4.764,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+          "published_dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+          "published_mteb_version": "1.38.49"
+        },
+        "COIRCodeSearchNetRetrieval": {
+          "local": 40.043,
+          "published": 40.861,
+          "delta": -0.819,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "667a2e235be1bae585b8e221d038f0b455ecd825",
+          "published_dataset_revision": "4adc7bc41202b5c13543c9c886a25f340634dab3",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeEditSearchRetrieval": {
+          "local": 44.385,
+          "published": 49.848,
+          "delta": -5.463,
+          "local_split": [
+            "train"
+          ],
+          "published_split": "train",
+          "local_dataset_revision": "73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+          "published_dataset_revision": "4e51c66e0939303f6928472f13ad0848b2a3f4c0",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeFeedbackMT": {
+          "local": 59.188,
+          "published": 59.188,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+          "published_dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeFeedbackST": {
+          "local": 68.147,
+          "published": 68.147,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+          "published_dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeSearchNetCCRetrieval": {
+          "local": 54.206,
+          "published": 53.97,
+          "delta": 0.237,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+          "published_dataset_revision": "6e1effa2c03723c5fde48ee912b5ee08d4f211e8",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeSearchNetRetrieval": {
+          "local": 47.968,
+          "published": 60.011,
+          "delta": -12.042,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+          "published_dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeTransOceanContest": {
+          "local": 47.782,
+          "published": 47.782,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+          "published_dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+          "published_mteb_version": "2.10.8"
+        },
+        "CodeTransOceanDL": {
+          "local": 34.672,
+          "published": 34.418,
+          "delta": 0.254,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+          "published_dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+          "published_mteb_version": "2.10.8"
+        },
+        "CosQA": {
+          "local": 18.75,
+          "published": 18.75,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+          "published_dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+          "published_mteb_version": "2.10.8"
+        },
+        "StackOverflowQA": {
+          "local": 70.26,
+          "published": 70.26,
+          "delta": 0.0,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+          "published_dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+          "published_mteb_version": "2.10.8"
+        },
+        "SyntheticText2SQL": {
+          "local": 24.94,
+          "published": 24.941,
+          "delta": -0.001,
+          "local_split": [
+            "test"
+          ],
+          "published_split": "test",
+          "local_dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+          "published_dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+          "published_mteb_version": "2.10.8"
+        }
+      },
+      "local_wallclock_s": 1078.5,
+      "local_packages": {
+        "mteb": "2.28.2",
+        "torch": "2.15.0",
+        "transformers": "5.27.0",
+        "sentence-transformers": "6.3.0",
+        "model2vec": "0.12.1",
+        "bm25s": "0.3.17",
+        "PyStemmer": "3.2.1",
+        "datasets": "5.2.0"
+      }
+    }
+  },
+  "datasets_local": [
+    {
+      "repo": "datasets/CoIR-Retrieval/apps",
+      "revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+      "tasks": [
+        "AppsRetrieval",
+        "AppsRetrieval"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--apps/snapshots/f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+      "exists": true,
+      "files": 6,
+      "bytes": 9410803,
+      "mib": 8.97
+    },
+    {
+      "repo": "datasets/CoIR-Retrieval/codefeedback-mt",
+      "revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+      "tasks": [
+        "CodeFeedbackMT",
+        "CodeFeedbackMT"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--codefeedback-mt/snapshots/b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+      "exists": true,
+      "files": 6,
+      "bytes": 177356023,
+      "mib": 169.14
+    },
+    {
+      "repo": "datasets/CoIR-Retrieval/codefeedback-st",
+      "revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+      "tasks": [
+        "CodeFeedbackST",
+        "CodeFeedbackST"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--codefeedback-st/snapshots/d213819e87aab9010628da8b73ab4eb337c89340",
+      "exists": true,
+      "files": 6,
+      "bytes": 183593672,
+      "mib": 175.09
+    },
+    {
+      "repo": "datasets/CoIR-Retrieval/codetrans-contest",
+      "revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+      "tasks": [
+        "CodeTransOceanContest",
+        "CodeTransOceanContest"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--codetrans-contest/snapshots/20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+      "exists": true,
+      "files": 7,
+      "bytes": 1095430,
+      "mib": 1.04
+    },
+    {
+      "repo": "datasets/CoIR-Retrieval/codetrans-dl",
+      "revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+      "tasks": [
+        "CodeTransOceanDL",
+        "CodeTransOceanDL"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--codetrans-dl/snapshots/281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+      "exists": true,
+      "files": 7,
+      "bytes": 285336,
+      "mib": 0.27
+    },
+    {
+      "repo": "datasets/CoIR-Retrieval/cosqa",
+      "revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+      "tasks": [
+        "CosQA",
+        "CosQA"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--cosqa/snapshots/bc5efb7e9d437246ce393ed19d772e08e4a79535",
+      "exists": true,
+      "files": 7,
+      "bytes": 3616913,
+      "mib": 3.45
+    },
+    {
+      "repo": "datasets/CoIR-Retrieval/synthetic-text2sql",
+      "revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+      "tasks": [
+        "SyntheticText2SQL",
+        "SyntheticText2SQL"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--CoIR-Retrieval--synthetic-text2sql/snapshots/686b87296c3a0191b5d9415a00526c62db9fce09",
+      "exists": true,
+      "files": 6,
+      "bytes": 39938111,
+      "mib": 38.09
+    },
+    {
+      "repo": "datasets/mteb/COIRCodeSearchNetRetrieval",
+      "revision": "667a2e235be1bae585b8e221d038f0b455ecd825",
+      "tasks": [
+        "COIRCodeSearchNetRetrieval",
+        "COIRCodeSearchNetRetrieval"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--mteb--COIRCodeSearchNetRetrieval/snapshots/667a2e235be1bae585b8e221d038f0b455ecd825",
+      "exists": true,
+      "files": 20,
+      "bytes": 102026121,
+      "mib": 97.3
+    },
+    {
+      "repo": "datasets/mteb/CodeEditSearchRetrieval",
+      "revision": "73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+      "tasks": [
+        "CodeEditSearchRetrieval",
+        "CodeEditSearchRetrieval"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--mteb--CodeEditSearchRetrieval/snapshots/73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+      "exists": true,
+      "files": 41,
+      "bytes": 5419046,
+      "mib": 5.17
+    },
+    {
+      "repo": "datasets/mteb/CodeSearchNetCCRetrieval",
+      "revision": "c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+      "tasks": [
+        "CodeSearchNetCCRetrieval",
+        "CodeSearchNetCCRetrieval"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--mteb--CodeSearchNetCCRetrieval/snapshots/c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+      "exists": true,
+      "files": 20,
+      "bytes": 127360097,
+      "mib": 121.46
+    },
+    {
+      "repo": "datasets/mteb/CodeSearchNetRetrieval",
+      "revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+      "tasks": [
+        "CodeSearchNetRetrieval",
+        "CodeSearchNetRetrieval"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--mteb--CodeSearchNetRetrieval/snapshots/68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+      "exists": true,
+      "files": 20,
+      "bytes": 3271897,
+      "mib": 3.12
+    },
+    {
+      "repo": "datasets/mteb/StackOverflowQA",
+      "revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+      "tasks": [
+        "StackOverflowQA",
+        "StackOverflowQA"
+      ],
+      "local_path": "/home/bokroxy/.cache/huggingface/hub/datasets--mteb--StackOverflowQA/snapshots/7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+      "exists": true,
+      "files": 5,
+      "bytes": 14725376,
+      "mib": 14.04
+    }
+  ],
+  "notes": [
+    "Published BM25 numbers come from mteb/baseline-bm25s revision 0_1_10 (mteb 2.10.8 wheel). mteb 2.28.2 ships only revision 0_5_0; the gated BM25 run uses the vendored 0_1_10 loader in eval/bm25_0110.py on the same 2.28.2 harness. The 0_5_0 run is reported under info_runs.",
+    "Published and local dataset revisions differ for CodeEditSearchRetrieval (published 4e51c66, local 73c19e), COIRCodeSearchNetRetrieval (published 4adc7bc, local 667a2e) and CodeSearchNetCCRetrieval (published 6e1effa, local c700824). Only the local revisions are downloaded; the published revisions were not fetched. The gated potion run agrees with the published value on these tasks to within 0.002 points."
+  ]
+}

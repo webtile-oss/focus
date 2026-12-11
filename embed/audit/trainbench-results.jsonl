@@ -1,0 +1,5 @@
+{"texts": 799}
+{"role": "teacher", "model": "codefuse-ai/F2LLM-v2-330M", "seq": 256, "texts_per_s": 223.7, "peak_gib": 0.72}
+{"role": "teacher", "model": "codefuse-ai/F2LLM-v2-0.6B", "seq": 256, "texts_per_s": 123.0, "peak_gib": 1.21}
+{"role": "student", "model": "jhu-clsp/ettin-encoder-17m", "seq": 256, "bs": 32, "pairs_per_s": 1374.9, "peak_gib": 0.8}
+{"role": "student", "model": "jhu-clsp/ettin-encoder-32m", "seq": 256, "bs": 32, "pairs_per_s": 696.1, "peak_gib": 1.64}

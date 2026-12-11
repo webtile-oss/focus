@@ -1,0 +1,155 @@
+{
+  "benchmark": "MTEB(Code, v1)",
+  "model": "mteb/baseline-bm25s",
+  "revision": "0_5_0",
+  "device": "cpu",
+  "n_tasks": 12,
+  "mean": 42.92546367521368,
+  "per_task": {
+    "AppsRetrieval": {
+      "main_score": 4.764,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/apps",
+      "dataset_revision": "f22508f96b7a36c2415181ed8bb76f76e04ae2d5",
+      "evaluation_time_s": 17.104024096996
+    },
+    "COIRCodeSearchNetRetrieval": {
+      "main_score": 40.04283333333334,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 6,
+      "dataset": "mteb/COIRCodeSearchNetRetrieval",
+      "dataset_revision": "667a2e235be1bae585b8e221d038f0b455ecd825",
+      "evaluation_time_s": 275.2207500180011
+    },
+    "CodeEditSearchRetrieval": {
+      "main_score": 44.385230769230766,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "train"
+      ],
+      "n_subsets": 13,
+      "dataset": "mteb/CodeEditSearchRetrieval",
+      "dataset_revision": "73c19e2fb77b6edc43b7354c817fb9417d9732fe",
+      "evaluation_time_s": 131.9694194160038
+    },
+    "CodeFeedbackMT": {
+      "main_score": 59.187999999999995,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/codefeedback-mt",
+      "dataset_revision": "b0f12fa0c0dd67f59c95a5c33d02aeeb4c398c5f",
+      "evaluation_time_s": 108.36533660299756
+    },
+    "CodeFeedbackST": {
+      "main_score": 68.147,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/codefeedback-st",
+      "dataset_revision": "d213819e87aab9010628da8b73ab4eb337c89340",
+      "evaluation_time_s": 150.57588860500255
+    },
+    "CodeSearchNetCCRetrieval": {
+      "main_score": 54.20600000000001,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 6,
+      "dataset": "mteb/CodeSearchNetCCRetrieval",
+      "dataset_revision": "c700824a22981aa707f618dd0d302cd7e9f1b8f7",
+      "evaluation_time_s": 259.9808211290001
+    },
+    "CodeSearchNetRetrieval": {
+      "main_score": 47.9685,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 6,
+      "dataset": "mteb/CodeSearchNetRetrieval",
+      "dataset_revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+      "evaluation_time_s": 60.43093651300296
+    },
+    "CodeTransOceanContest": {
+      "main_score": 47.782000000000004,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/codetrans-contest",
+      "dataset_revision": "20da4eb20a4b17300c0986ee148c90867a7f2a4d",
+      "evaluation_time_s": 10.42123349600297
+    },
+    "CodeTransOceanDL": {
+      "main_score": 34.672,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/codetrans-dl",
+      "dataset_revision": "281562cb8a1265ab5c0824bfa6ddcd9b0a15618f",
+      "evaluation_time_s": 10.474190622000606
+    },
+    "CosQA": {
+      "main_score": 18.75,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/cosqa",
+      "dataset_revision": "bc5efb7e9d437246ce393ed19d772e08e4a79535",
+      "evaluation_time_s": 11.383738244992855
+    },
+    "StackOverflowQA": {
+      "main_score": 70.26,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "mteb/StackOverflowQA",
+      "dataset_revision": "7b46f5ebd2365278c1bb025986dda2fee893bbf5",
+      "evaluation_time_s": 16.560781250002037
+    },
+    "SyntheticText2SQL": {
+      "main_score": 24.94,
+      "main_metric": "ndcg_at_10",
+      "splits": [
+        "test"
+      ],
+      "n_subsets": 1,
+      "dataset": "CoIR-Retrieval/synthetic-text2sql",
+      "dataset_revision": "686b87296c3a0191b5d9415a00526c62db9fce09",
+      "evaluation_time_s": 34.29129403499974
+    }
+  },
+  "wallclock_s": 1078.5,
+  "finished_at": "2026-12-09T18:34:55+00:00",
+  "packages": {
+    "mteb": "2.28.2",
+    "torch": "2.15.0",
+    "transformers": "5.27.0",
+    "sentence-transformers": "6.3.0",
+    "model2vec": "0.12.1",
+    "bm25s": "0.3.17",
+    "PyStemmer": "3.2.1",
+    "datasets": "5.2.0"
+  },
+  "python": "3.13.13"
+}

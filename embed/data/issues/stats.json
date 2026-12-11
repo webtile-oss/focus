@@ -1,0 +1,38 @@
+{
+  "counts": {
+    "devlarge_corpus": 328013,
+    "devlarge_corpus_drop_focusbench_test_minhash": 2,
+    "devlarge_corpus_drop_mteb_minhash": 2,
+    "devlarge_positive_docs_present": 9046,
+    "devlarge_qrels": 13856,
+    "devlarge_queries": 9119,
+    "drop_positive_devlarge_exact": 5,
+    "drop_positive_devlarge_minhash": 18,
+    "drop_positive_mteb_minhash": 10,
+    "drop_query_devlarge_exact": 15,
+    "drop_query_devlarge_minhash": 22,
+    "kept_pairs": 154691,
+    "kept_queries": 97470,
+    "negative_removed_devlarge_exact": 784,
+    "negative_removed_devlarge_minhash": 2447,
+    "negative_removed_focusbench_dev_minhash": 16,
+    "negative_removed_focusbench_test_minhash": 2,
+    "negative_removed_mteb_minhash": 472,
+    "raw_pairs": 154761
+  },
+  "generated": "2026-12-10T19:33:49+00:00",
+  "index": {
+    "decontam_index_build_s": 117.3,
+    "devlarge_raw_texts": 970761,
+    "devlarge_unique_hashed": 932878,
+    "focusbench_dev_raw_rows": 10602,
+    "focusbench_dev_unique_hashed": 28556,
+    "focusbench_test_raw_rows": 8940,
+    "focusbench_test_unique_hashed": 24380,
+    "mteb_raw_rows": 2894192,
+    "mteb_unique_hashed": 2896846,
+    "total_exact_hashes": 3882660,
+    "total_minhash_sigs": 3865075
+  },
+  "seconds": 323.6
+}

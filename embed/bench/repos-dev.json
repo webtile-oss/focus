@@ -1,0 +1,9 @@
+{
+  "split": "dev",
+  "repos": [
+    {"repo": "spf13/cobra", "lang": "go", "license": "Apache-2.0", "commit": "adbc8813901bba65827259daa8e22ff94ec1f30e"},
+    {"repo": "pallets/click", "lang": "python", "license": "BSD-3-Clause", "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44"},
+    {"repo": "colinhacks/zod", "lang": "typescript", "license": "MIT", "commit": "9758cb66f47e82328f80ca59974dad0707f9ed48"},
+    {"repo": "BurntSushi/ripgrep", "lang": "rust", "license": "Unlicense", "commit": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"}
+  ]
+}

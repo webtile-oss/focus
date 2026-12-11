@@ -1,0 +1,9 @@
+.venv/
+.venv-ml/
+data/raw/
+cache/
+*.parquet
+*.npy
+data/focusbench/repos/
+data/issues/devlarge_*.jsonl
+__pycache__/

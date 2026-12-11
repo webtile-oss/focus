@@ -1,0 +1,714 @@
+{
+  "bar": {
+    "granite-small-r2 + BM25": 31.07,
+    "granite-small-r2 alone": 27.7,
+    "highest measured + BM25 (run 1 reference)": 31.07,
+    "highest measured alone (run 1 reference)": 27.7
+  },
+  "benchmark": "FocusBench-dev (test split not touched)",
+  "best_cross_encoder_plus_bm25": {
+    "id": "mixedbread-ai/mxbai-rerank-base-v2",
+    "score": 34.77
+  },
+  "best_embedding_plus_bm25": {
+    "id": "Kwaipilot/OASIS-code-embedding-1.5B",
+    "score": 31.47
+  },
+  "metric": "pooled NDCG@10 x100; +BM25 = RRF with BM25-ident (cross-encoders: over the 100-symbol pool)",
+  "numbers": {
+    "beats_every_measured_model_flag": [
+      "Alibaba-NLP/gte-reranker-modernbert-base",
+      "BAAI/bge-reranker-v2-m3",
+      "Kwaipilot/OASIS-code-embedding-1.5B",
+      "Qwen/Qwen3-Reranker-0.6B",
+      "ibm-granite/granite-embedding-reranker-english-r2",
+      "mixedbread-ai/mxbai-rerank-base-v2"
+    ],
+    "embeddings_beating_both_granite_bars": [
+      "Kwaipilot/OASIS-code-embedding-1.5B"
+    ],
+    "embeddings_measured": [
+      "Alibaba-NLP/gte-modernbert-base",
+      "BAAI/bge-code-v1",
+      "Kwaipilot/OASIS-code-embedding-1.5B",
+      "Qwen/Qwen3-Embedding-0.6B",
+      "Shuu12121/CodeSearch-ModernBERT-Crow-Plus",
+      "codefuse-ai/F2LLM-v2-0.6B",
+      "codefuse-ai/F2LLM-v2-1.7B",
+      "ibm-granite/granite-embedding-english-r2",
+      "ibm-granite/granite-embedding-small-english-r2",
+      "google/embeddinggemma-2",
+      "codefuse-ai/F2LLM-v2-330M",
+      "codefuse-ai/F2LLM-v2-80M"
+    ],
+    "recommended": [
+      "mixedbread-ai/mxbai-rerank-base-v2",
+      "Alibaba-NLP/gte-reranker-modernbert-base",
+      "BAAI/bge-reranker-v2-m3"
+    ]
+  },
+  "paired_difference_vs_granite_small_r2": {
+    "note": "candidate minus granite-small-r2, same 334 queries, paired bootstrap (2000 resamples, 95% CI)",
+    "rows": {
+      "Alibaba-NLP/gte-modernbert-base": {
+        "alone": {
+          "ci95_hi": -3.643,
+          "ci95_lo": -9.951,
+          "delta": -6.714,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -2.106,
+          "ci95_lo": -6.243,
+          "delta": -4.238,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "Alibaba-NLP/gte-reranker-modernbert-base": {
+        "alone": {
+          "ci95_hi": 10.531,
+          "ci95_lo": 3.543,
+          "delta": 6.953,
+          "n": 334,
+          "p_a_gt_b": 1.0
+        },
+        "plus_bm25": {
+          "ci95_hi": 5.531,
+          "ci95_lo": 0.842,
+          "delta": 3.156,
+          "n": 334,
+          "p_a_gt_b": 0.997
+        }
+      },
+      "BAAI/bge-code-v1": {
+        "alone": {
+          "ci95_hi": -19.848,
+          "ci95_lo": -27.839,
+          "delta": -23.903,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -9.221,
+          "ci95_lo": -16.461,
+          "delta": -12.887,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "BAAI/bge-reranker-v2-m3": {
+        "alone": {
+          "ci95_hi": 10.386,
+          "ci95_lo": 3.115,
+          "delta": 6.582,
+          "n": 334,
+          "p_a_gt_b": 0.9995
+        },
+        "plus_bm25": {
+          "ci95_hi": 5.015,
+          "ci95_lo": 0.422,
+          "delta": 2.66,
+          "n": 334,
+          "p_a_gt_b": 0.99
+        }
+      },
+      "Kwaipilot/OASIS-code-embedding-1.5B": {
+        "alone": {
+          "ci95_hi": 4.359,
+          "ci95_lo": -1.636,
+          "delta": 1.303,
+          "n": 334,
+          "p_a_gt_b": 0.815
+        },
+        "plus_bm25": {
+          "ci95_hi": 2.713,
+          "ci95_lo": -1.916,
+          "delta": 0.396,
+          "n": 334,
+          "p_a_gt_b": 0.6395
+        }
+      },
+      "Qwen/Qwen3-Embedding-0.6B": {
+        "alone": {
+          "ci95_hi": -1.586,
+          "ci95_lo": -7.283,
+          "delta": -4.359,
+          "n": 334,
+          "p_a_gt_b": 0.0005
+        },
+        "plus_bm25": {
+          "ci95_hi": -0.59,
+          "ci95_lo": -5.294,
+          "delta": -2.901,
+          "n": 334,
+          "p_a_gt_b": 0.009
+        }
+      },
+      "Qwen/Qwen3-Reranker-0.6B": {
+        "alone": {
+          "ci95_hi": 9.481,
+          "ci95_lo": 3.176,
+          "delta": 6.34,
+          "n": 334,
+          "p_a_gt_b": 1.0
+        },
+        "plus_bm25": {
+          "ci95_hi": 4.329,
+          "ci95_lo": -0.127,
+          "delta": 2.083,
+          "n": 334,
+          "p_a_gt_b": 0.9685
+        }
+      },
+      "Shuu12121/CodeSearch-ModernBERT-Crow-Plus": {
+        "alone": {
+          "ci95_hi": -8.201,
+          "ci95_lo": -15.046,
+          "delta": -11.674,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -4.994,
+          "ci95_lo": -10.119,
+          "delta": -7.518,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "codefuse-ai/F2LLM-v2-0.6B": {
+        "alone": {
+          "ci95_hi": -3.693,
+          "ci95_lo": -9.423,
+          "delta": -6.559,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -2.086,
+          "ci95_lo": -6.275,
+          "delta": -4.162,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "codefuse-ai/F2LLM-v2-1.7B": {
+        "alone": {
+          "ci95_hi": -2.143,
+          "ci95_lo": -8.176,
+          "delta": -5.144,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -1.341,
+          "ci95_lo": -5.647,
+          "delta": -3.445,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "codefuse-ai/F2LLM-v2-330M": {
+        "alone": {
+          "ci95_hi": -4.008,
+          "ci95_lo": -9.303,
+          "delta": -6.617,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -2.38,
+          "ci95_lo": -6.301,
+          "delta": -4.324,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "codefuse-ai/F2LLM-v2-80M": {
+        "alone": {
+          "ci95_hi": -5.762,
+          "ci95_lo": -11.74,
+          "delta": -8.716,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        },
+        "plus_bm25": {
+          "ci95_hi": -3.09,
+          "ci95_lo": -7.692,
+          "delta": -5.413,
+          "n": 334,
+          "p_a_gt_b": 0.0
+        }
+      },
+      "google/embeddinggemma-2": {
+        "alone": {
+          "ci95_hi": 1.936,
+          "ci95_lo": -4.465,
+          "delta": -1.317,
+          "n": 334,
+          "p_a_gt_b": 0.222
+        },
+        "plus_bm25": {
+          "ci95_hi": -0.508,
+          "ci95_lo": -5.07,
+          "delta": -2.776,
+          "n": 334,
+          "p_a_gt_b": 0.007
+        }
+      },
+      "ibm-granite/granite-embedding-english-r2": {
+        "alone": {
+          "ci95_hi": 1.956,
+          "ci95_lo": -2.879,
+          "delta": -0.488,
+          "n": 334,
+          "p_a_gt_b": 0.3535
+        },
+        "plus_bm25": {
+          "ci95_hi": 0.275,
+          "ci95_lo": -3.024,
+          "delta": -1.381,
+          "n": 334,
+          "p_a_gt_b": 0.053
+        }
+      },
+      "ibm-granite/granite-embedding-reranker-english-r2": {
+        "alone": {
+          "ci95_hi": 11.738,
+          "ci95_lo": 5.379,
+          "delta": 8.527,
+          "n": 334,
+          "p_a_gt_b": 1.0
+        },
+        "plus_bm25": {
+          "ci95_hi": 5.049,
+          "ci95_lo": 0.845,
+          "delta": 2.9,
+          "n": 334,
+          "p_a_gt_b": 0.9975
+        }
+      },
+      "lightonai/LateOn-Code": {
+        "alone": {
+          "ci95_hi": -1.505,
+          "ci95_lo": -7.383,
+          "delta": -4.334,
+          "n": 334,
+          "p_a_gt_b": 0.002
+        },
+        "plus_bm25": {
+          "ci95_hi": -0.118,
+          "ci95_lo": -4.484,
+          "delta": -2.291,
+          "n": 334,
+          "p_a_gt_b": 0.018
+        }
+      },
+      "mixedbread-ai/mxbai-rerank-base-v2": {
+        "alone": {
+          "ci95_hi": 13.334,
+          "ci95_lo": 6.657,
+          "delta": 9.906,
+          "n": 334,
+          "p_a_gt_b": 1.0
+        },
+        "plus_bm25": {
+          "ci95_hi": 5.84,
+          "ci95_lo": 1.539,
+          "delta": 3.698,
+          "n": 334,
+          "p_a_gt_b": 0.9995
+        }
+      }
+    }
+  },
+  "pool_definition": "per query, top 100 of RRF(granite-embedding-small-english-r2, BM25-ident); cross-encoders rerank this pool, so their scores are not directly comparable with full-corpus scores",
+  "rows": [
+    {
+      "alone": 37.61,
+      "family": "Qwen2",
+      "hasdoc_alone": 40.97,
+      "id": "mixedbread-ai/mxbai-rerank-base-v2",
+      "kind": "cross-encoder",
+      "licence": "apache-2.0",
+      "nodoc_alone": 34.55,
+      "params_m": 494.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1536.4,
+      "plus_bm25": 34.77,
+      "pool_recall_at_100": 76.597,
+      "source": "runs/run2-teacher-screen/focusbench/dev/mixedbread-ai__mxbai-rerank-base-v2.json",
+      "status": "measured in run 2",
+      "wallclock_s": 199.21
+    },
+    {
+      "alone": 34.65,
+      "family": "ModernBERT",
+      "hasdoc_alone": 35.13,
+      "id": "Alibaba-NLP/gte-reranker-modernbert-base",
+      "kind": "cross-encoder",
+      "licence": "apache-2.0",
+      "nodoc_alone": 34.22,
+      "params_m": 149.6,
+      "params_note": null,
+      "peak_vram_mib_allocated": 672.1,
+      "plus_bm25": 34.23,
+      "pool_recall_at_100": 76.597,
+      "source": "runs/run2-teacher-screen/focusbench/dev/Alibaba-NLP__gte-reranker-modernbert-base.json",
+      "status": "measured in run 2",
+      "wallclock_s": 82.64
+    },
+    {
+      "alone": 36.23,
+      "family": "ModernBERT",
+      "hasdoc_alone": 36.56,
+      "id": "ibm-granite/granite-embedding-reranker-english-r2",
+      "kind": "cross-encoder",
+      "licence": "apache-2.0",
+      "nodoc_alone": 35.92,
+      "params_m": 149.6,
+      "params_note": null,
+      "peak_vram_mib_allocated": 672.1,
+      "plus_bm25": 33.97,
+      "pool_recall_at_100": 76.597,
+      "source": "runs/run2-teacher-screen/focusbench/dev/ibm-granite__granite-embedding-reranker-english-r2.json",
+      "status": "measured in run 2",
+      "wallclock_s": 81.73
+    },
+    {
+      "alone": 34.28,
+      "family": "XLM-RoBERTa",
+      "hasdoc_alone": 38.36,
+      "id": "BAAI/bge-reranker-v2-m3",
+      "kind": "cross-encoder",
+      "licence": "apache-2.0",
+      "nodoc_alone": 30.58,
+      "params_m": 567.8,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1443.7,
+      "plus_bm25": 33.73,
+      "pool_recall_at_100": 76.597,
+      "source": "runs/run2-teacher-screen/focusbench/dev/BAAI__bge-reranker-v2-m3.json",
+      "status": "measured in run 2",
+      "wallclock_s": 130.6
+    },
+    {
+      "alone": 34.04,
+      "family": "Qwen3",
+      "hasdoc_alone": 38.02,
+      "id": "Qwen/Qwen3-Reranker-0.6B",
+      "kind": "cross-encoder",
+      "licence": "apache-2.0",
+      "nodoc_alone": 30.43,
+      "params_m": 595.8,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1587.1,
+      "plus_bm25": 33.15,
+      "pool_recall_at_100": 76.597,
+      "source": "runs/run2-teacher-screen/focusbench/dev/Qwen__Qwen3-Reranker-0.6B.json",
+      "status": "measured in run 2",
+      "wallclock_s": 314.13
+    },
+    {
+      "alone": 29.0,
+      "family": "Qwen2",
+      "hasdoc_alone": 23.97,
+      "id": "Kwaipilot/OASIS-code-embedding-1.5B",
+      "kind": "embedding",
+      "licence": "mit",
+      "nodoc_alone": 33.57,
+      "params_m": 1543.7,
+      "params_note": null,
+      "peak_vram_mib_allocated": 3516.7,
+      "plus_bm25": 31.47,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/Kwaipilot__OASIS-code-embedding-1.5B.json",
+      "status": "measured in run 2",
+      "wallclock_s": 161.04
+    },
+    {
+      "alone": 27.7,
+      "family": "granite-small-r2",
+      "hasdoc_alone": 25.96,
+      "id": "ibm-granite/granite-embedding-small-english-r2",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 29.28,
+      "params_m": 47.7,
+      "params_note": null,
+      "peak_vram_mib_allocated": null,
+      "plus_bm25": 31.07,
+      "pool_recall_at_100": null,
+      "source": "runs/run-20261209-full/results/focusbench/dev/ibm-granite__granite-embedding-small-english-r2.json",
+      "status": "measured in run 1 (reused)",
+      "wallclock_s": 17.34
+    },
+    {
+      "alone": 27.21,
+      "family": "ModernBERT",
+      "hasdoc_alone": 24.17,
+      "id": "ibm-granite/granite-embedding-english-r2",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 29.98,
+      "params_m": 149.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1095.0,
+      "plus_bm25": 29.69,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/ibm-granite__granite-embedding-english-r2.json",
+      "status": "measured in run 2",
+      "wallclock_s": 45.82
+    },
+    {
+      "alone": 23.37,
+      "family": "ModernBERT",
+      "hasdoc_alone": 20.48,
+      "id": "lightonai/LateOn-Code",
+      "kind": "late-interaction (MaxSim)",
+      "licence": "apache-2.0",
+      "nodoc_alone": 25.99,
+      "params_m": 149.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": 835.4,
+      "plus_bm25": 28.78,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/lightonai__LateOn-Code.json",
+      "status": "measured in run 2",
+      "wallclock_s": 44.62
+    },
+    {
+      "alone": 26.38,
+      "family": "Gemma",
+      "hasdoc_alone": 20.79,
+      "id": "google/embeddinggemma-2",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 31.46,
+      "params_m": 300.0,
+      "params_note": "approximate, from RESULTS-run1",
+      "peak_vram_mib_allocated": null,
+      "plus_bm25": 28.29,
+      "pool_recall_at_100": null,
+      "source": "runs/run-20261209-full/results/focusbench/dev/google__embeddinggemma-2.json",
+      "status": "measured in run 1 (reused)",
+      "wallclock_s": 80.84
+    },
+    {
+      "alone": 23.34,
+      "family": "Qwen3",
+      "hasdoc_alone": 22.19,
+      "id": "Qwen/Qwen3-Embedding-0.6B",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 24.39,
+      "params_m": 595.8,
+      "params_note": null,
+      "peak_vram_mib_allocated": 2146.7,
+      "plus_bm25": 28.17,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/Qwen__Qwen3-Embedding-0.6B.json",
+      "status": "measured in run 2",
+      "wallclock_s": 104.27
+    },
+    {
+      "alone": 22.56,
+      "family": "Qwen3",
+      "hasdoc_alone": 18.43,
+      "id": "codefuse-ai/F2LLM-v2-1.7B",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 26.31,
+      "params_m": 1720.6,
+      "params_note": null,
+      "peak_vram_mib_allocated": 3734.8,
+      "plus_bm25": 27.62,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/codefuse-ai__F2LLM-v2-1.7B.json",
+      "status": "measured in run 2",
+      "wallclock_s": 239.15
+    },
+    {
+      "alone": 21.14,
+      "family": "Qwen3",
+      "hasdoc_alone": 19.09,
+      "id": "codefuse-ai/F2LLM-v2-0.6B",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 23.01,
+      "params_m": 596.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1610.0,
+      "plus_bm25": 26.91,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/codefuse-ai__F2LLM-v2-0.6B.json",
+      "status": "measured in run 2",
+      "wallclock_s": 128.69
+    },
+    {
+      "alone": 20.99,
+      "family": "ModernBERT",
+      "hasdoc_alone": 17.18,
+      "id": "Alibaba-NLP/gte-modernbert-base",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 24.45,
+      "params_m": 149.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1095.0,
+      "plus_bm25": 26.83,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/Alibaba-NLP__gte-modernbert-base.json",
+      "status": "measured in run 2",
+      "wallclock_s": 45.85
+    },
+    {
+      "alone": 21.08,
+      "family": "Qwen3",
+      "hasdoc_alone": 16.77,
+      "id": "codefuse-ai/F2LLM-v2-330M",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 25.0,
+      "params_m": 334.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": null,
+      "plus_bm25": 26.75,
+      "pool_recall_at_100": null,
+      "source": "runs/run-20261209-full/results/focusbench/dev/codefuse-ai__F2LLM-v2-330M.json",
+      "status": "measured in run 1 (reused)",
+      "wallclock_s": 65.53
+    },
+    {
+      "alone": 18.98,
+      "family": "Qwen3",
+      "hasdoc_alone": 16.49,
+      "id": "codefuse-ai/F2LLM-v2-80M",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 21.25,
+      "params_m": 80.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": null,
+      "plus_bm25": 25.66,
+      "pool_recall_at_100": null,
+      "source": "runs/run-20261209-full/results/focusbench/dev/codefuse-ai__F2LLM-v2-80M.json",
+      "status": "measured in run 1 (reused)",
+      "wallclock_s": 26.82
+    },
+    {
+      "alone": 16.03,
+      "family": "ModernBERT",
+      "hasdoc_alone": 15.3,
+      "id": "Shuu12121/CodeSearch-ModernBERT-Crow-Plus",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 16.69,
+      "params_m": 151.7,
+      "params_note": null,
+      "peak_vram_mib_allocated": 1384.2,
+      "plus_bm25": 23.55,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/Shuu12121__CodeSearch-ModernBERT-Crow-Plus.json",
+      "status": "measured in run 2",
+      "wallclock_s": 37.28
+    },
+    {
+      "alone": 3.8,
+      "family": "Qwen2",
+      "hasdoc_alone": 6.06,
+      "id": "BAAI/bge-code-v1",
+      "kind": "embedding",
+      "licence": "apache-2.0",
+      "nodoc_alone": 1.74,
+      "params_m": 1543.3,
+      "params_note": null,
+      "peak_vram_mib_allocated": 3488.1,
+      "plus_bm25": 18.18,
+      "pool_recall_at_100": null,
+      "source": "runs/run2-teacher-screen/focusbench/dev/BAAI__bge-code-v1.json",
+      "status": "measured in run 2",
+      "wallclock_s": 201.62
+    },
+    {
+      "alone": 21.71,
+      "family": "ModernBERT",
+      "hasdoc_alone": null,
+      "id": "lightonai/LateOn-Code-pretrain",
+      "kind": "maxsim",
+      "licence": "apache-2.0",
+      "nodoc_alone": null,
+      "params_m": 149.0,
+      "params_note": null,
+      "peak_vram_mib_allocated": null,
+      "plus_bm25": null,
+      "pool_recall_at_100": null,
+      "source": "runs/run-20261209-full/results/focusbench/dev/lateon-pretrain.json",
+      "status": "measured in run 1 (reused)",
+      "wallclock_s": null
+    },
+    {
+      "alone": 26.2,
+      "family": "lexical",
+      "hasdoc_alone": 33.34,
+      "id": "bm25-ident",
+      "kind": "bm25",
+      "licence": "n/a",
+      "nodoc_alone": 19.71,
+      "params_m": null,
+      "params_note": null,
+      "peak_vram_mib_allocated": null,
+      "plus_bm25": null,
+      "pool_recall_at_100": null,
+      "source": "runs/run-20261209-full/results/focusbench/dev/bm25-ident.json",
+      "status": "measured in run 1 (reused)",
+      "wallclock_s": 0.67
+    }
+  ],
+  "skipped_candidates": [
+    {
+      "config_native": true,
+      "id": "Qodo/Qodo-Embed-1-1.5B",
+      "licence": "other",
+      "reason": "licence tag 'other' cannot be verified as Apache-2.0, MIT or BSD"
+    },
+    {
+      "config_native": false,
+      "id": "Salesforce/SFR-Embedding-Code-400M_R",
+      "licence": "cc-by-nc-4.0",
+      "reason": "CC-BY-NC-4.0 (non-commercial)"
+    },
+    {
+      "config_native": false,
+      "id": "Salesforce/codet5p-110m-embedding",
+      "licence": "bsd-3-clause",
+      "reason": "BSD-3-Clause, but CodeT5p_Embedding needs trust_remote_code"
+    },
+    {
+      "config_native": true,
+      "id": "jinaai/jina-code-embeddings-0.5b",
+      "licence": "cc-by-nc-4.0",
+      "reason": "CC-BY-NC-4.0 (non-commercial)"
+    },
+    {
+      "config_native": true,
+      "id": "jinaai/jina-code-embeddings-1.5b",
+      "licence": "cc-by-nc-4.0",
+      "reason": "CC-BY-NC-4.0 (non-commercial)"
+    },
+    {
+      "config_native": true,
+      "id": "jinaai/jina-embeddings-v2-base-code",
+      "licence": "apache-2.0",
+      "reason": "Apache-2.0, but JinaBert needs trust_remote_code"
+    },
+    {
+      "config_native": true,
+      "id": "nomic-ai/CodeRankEmbed",
+      "licence": "mit",
+      "reason": "MIT, but NomicBert needs trust_remote_code (not a native transformers architecture)"
+    }
+  ]
+}

@@ -1,0 +1,251 @@
+{
+  "built_at": "2026-12-09T19:37:07+00:00",
+  "decontam_index": {
+    "decontam_index_build_s": 66.6,
+    "focusbench_dev_raw_rows": 10602,
+    "focusbench_dev_unique_hashed": 28556,
+    "focusbench_test_raw_rows": 8940,
+    "focusbench_test_unique_hashed": 24380,
+    "mteb_raw_rows": 2894192,
+    "mteb_unique_hashed": 2896846,
+    "total_exact_hashes": 2949782,
+    "total_minhash_sigs": 2937116
+  },
+  "docs_parquet_bytes": 209770768,
+  "docs_total": 1209003,
+  "elapsed_s": 624.0,
+  "extra_negs_added": 32299,
+  "extra_negs_dropped_decontam": 30,
+  "scan_counts": {
+    "drop_decontam_d_src1_exact": 618,
+    "drop_decontam_d_src1_minhash": 503,
+    "drop_decontam_d_src2_exact": 5,
+    "drop_decontam_d_src2_minhash": 22,
+    "drop_decontam_d_src3_exact": 13,
+    "drop_decontam_d_src3_minhash": 6,
+    "drop_decontam_q_src1_exact": 24592,
+    "drop_decontam_q_src1_minhash": 23018,
+    "drop_dup_cross_shard": 230095,
+    "drop_dup_pos_in_shard": 65814,
+    "drop_too_short": 7755,
+    "extra_neg_parse_fallback": 2,
+    "extra_neg_parse_ok": 32297,
+    "kept": 1453250,
+    "parse_fallback": 23,
+    "parse_ok": 1453227,
+    "pos_doc_dropped": 726374,
+    "pos_had_raw_doc": 694,
+    "raw_scanned": 1575596
+  },
+  "shards": [
+    {
+      "bytes": 1139142206,
+      "file": "shard-00000.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1108145875,
+      "file": "shard-00001.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1099894127,
+      "file": "shard-00002.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1138606687,
+      "file": "shard-00003.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1059619243,
+      "file": "shard-00004.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1025538902,
+      "file": "shard-00005.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1112939574,
+      "file": "shard-00006.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1047181819,
+      "file": "shard-00007.jsonl.gz",
+      "lang": "go",
+      "repo": "nomic-ai/cornstack-go-v1",
+      "sha": "570a654bad26af77c7a9f8d719ff3549105da5f9"
+    },
+    {
+      "bytes": 1321752585,
+      "file": "shard-00000.jsonl.gz",
+      "lang": "javascript",
+      "repo": "nomic-ai/cornstack-javascript-v1",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77"
+    },
+    {
+      "bytes": 1294738141,
+      "file": "shard-00001.jsonl.gz",
+      "lang": "javascript",
+      "repo": "nomic-ai/cornstack-javascript-v1",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77"
+    },
+    {
+      "bytes": 1312873864,
+      "file": "shard-00002.jsonl.gz",
+      "lang": "javascript",
+      "repo": "nomic-ai/cornstack-javascript-v1",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77"
+    },
+    {
+      "bytes": 1300563772,
+      "file": "shard-00003.jsonl.gz",
+      "lang": "javascript",
+      "repo": "nomic-ai/cornstack-javascript-v1",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77"
+    },
+    {
+      "bytes": 1263269529,
+      "file": "shard-00004.jsonl.gz",
+      "lang": "javascript",
+      "repo": "nomic-ai/cornstack-javascript-v1",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77"
+    },
+    {
+      "bytes": 1311591588,
+      "file": "shard-00005.jsonl.gz",
+      "lang": "javascript",
+      "repo": "nomic-ai/cornstack-javascript-v1",
+      "sha": "179dba47cff12683ca12d8f6e4c7c37dff0d4d77"
+    },
+    {
+      "bytes": 1305108625,
+      "file": "shard-00000.jsonl.gz",
+      "lang": "python",
+      "repo": "nomic-ai/cornstack-python-v1",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8"
+    },
+    {
+      "bytes": 1302492611,
+      "file": "shard-00001.jsonl.gz",
+      "lang": "python",
+      "repo": "nomic-ai/cornstack-python-v1",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8"
+    },
+    {
+      "bytes": 1329564533,
+      "file": "shard-00002.jsonl.gz",
+      "lang": "python",
+      "repo": "nomic-ai/cornstack-python-v1",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8"
+    },
+    {
+      "bytes": 1291894028,
+      "file": "shard-00003.jsonl.gz",
+      "lang": "python",
+      "repo": "nomic-ai/cornstack-python-v1",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8"
+    },
+    {
+      "bytes": 1303061358,
+      "file": "shard-00004.jsonl.gz",
+      "lang": "python",
+      "repo": "nomic-ai/cornstack-python-v1",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8"
+    },
+    {
+      "bytes": 1342554254,
+      "file": "shard-00005.jsonl.gz",
+      "lang": "python",
+      "repo": "nomic-ai/cornstack-python-v1",
+      "sha": "25fb04bd3537983a622d01104a967a5a7f9eaef8"
+    },
+    {
+      "bytes": 740265814,
+      "file": "shard-00000.jsonl.gz",
+      "lang": "java",
+      "repo": "nomic-ai/cornstack-java-v1",
+      "sha": "3b34339f3bbdcc7b007f871d743f2c146a057364"
+    },
+    {
+      "bytes": 782653572,
+      "file": "shard-00001.jsonl.gz",
+      "lang": "java",
+      "repo": "nomic-ai/cornstack-java-v1",
+      "sha": "3b34339f3bbdcc7b007f871d743f2c146a057364"
+    },
+    {
+      "bytes": 839437984,
+      "file": "shard-00002.jsonl.gz",
+      "lang": "java",
+      "repo": "nomic-ai/cornstack-java-v1",
+      "sha": "3b34339f3bbdcc7b007f871d743f2c146a057364"
+    },
+    {
+      "bytes": 1102205490,
+      "file": "shard-00000.jsonl.gz",
+      "lang": "php",
+      "repo": "nomic-ai/cornstack-php-v1",
+      "sha": "2a026ddb5edbd8b400ed418c91ad4f6b2c0517ee"
+    },
+    {
+      "bytes": 611686306,
+      "file": "shard-00000.jsonl.gz",
+      "lang": "ruby",
+      "repo": "nomic-ai/cornstack-ruby-v1",
+      "sha": "292224632eef89f93a337e85a09be564c4d2d1ce"
+    }
+  ],
+  "smoke": false,
+  "total_compressed_bytes": 28486782487,
+  "train": {
+    "bytes": 314920475,
+    "lang_counts": {
+      "go": 364043,
+      "java": 132912,
+      "javascript": 288000,
+      "php": 45749,
+      "python": 288000,
+      "ruby": 48000
+    },
+    "mean_cand_negs": 11.34,
+    "pct_ge4_cand_negs": 99.41,
+    "pos_doc_dropped": 583126,
+    "pos_had_raw_doc": 500,
+    "rows": 1166704
+  },
+  "val": {
+    "bytes": 2737409,
+    "lang_counts": {
+      "go": 3200,
+      "java": 1200,
+      "javascript": 2400,
+      "php": 400,
+      "python": 2400,
+      "ruby": 400
+    },
+    "mean_cand_negs": 11.08,
+    "pct_ge4_cand_negs": 96.24,
+    "pos_doc_dropped": 5048,
+    "pos_had_raw_doc": 7,
+    "rows": 10000
+  }
+}
