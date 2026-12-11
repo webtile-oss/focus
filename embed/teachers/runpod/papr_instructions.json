@@ -1,0 +1,10 @@
+{
+  "_comment": "Query instructions for the papr teacher pass (PLAN-RUN3 section 3, revision 3). MTEB families: papr's own per-task instructions as registered in mteb 2.28.2 (InstructSentenceTransformerModel, template 'Instruct: {instruction}\\nQuery:'). focusbench: papr's card has none; the coding-question instruction is the default until FocusBench dev picks between candidates in the pilot.",
+  "AppsRetrieval": "Given a question about code problem, retrieval code that can solve user's problem",
+  "CodeFeedbackMT": "Given a question about coding, retrieval code or passage that can solve user's question",
+  "CodeFeedbackST": "Given a question about coding, retrieval code or passage that can solve user's question",
+  "CodeTransOceanContest": "Given a piece for code, retrieval semantically similar code",
+  "CodeTransOceanDL": "Given a piece for code, retrieval semantically similar code",
+  "SyntheticText2SQL": "Given a user's question, retrieve SQL queries that are appropriate responses to the question",
+  "focusbench": "Given a question about coding, retrieval code or passage that can solve user's question"
+}
