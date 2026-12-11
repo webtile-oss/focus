@@ -1,0 +1,4 @@
+# Ruff defaults, plus fixed first-party names so import order does not depend on the directory
+# ruff runs from (embed/, embed/train3/ or the repository root).
+[lint.isort]
+known-first-party = ["train3", "conftest"]
