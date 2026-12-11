@@ -46,6 +46,22 @@ HARDENED_HUB_DENSE = {
     "google/embeddinggemma-2",
 }
 PACKAGES = ("mteb", "torch", "transformers", "sentence-transformers", "model2vec", "bm25s", "PyStemmer", "datasets")
+# SyntheticText2SQL is decided by near-tied SQL answers: in bf16 its score moved from 68.42 to 62.98 between
+# batch 32 and 128 for embeddinggemma-2 (G0 diagnostic, PLAN-RUN3 section 11). Dense encoders score it in a
+# separate pass in fp32 at the leaderboard's batch size (32), with its own result cache.
+TEXT2SQL_PIN = {"SyntheticText2SQL": {"dtype": "fp32", "batch_size": 32}}
+
+
+def _to_fp32(enc: Any) -> None:
+    """Switch a torch-backed dense encoder (HubDenseEncoder, LocalStudentEncoder) to fp32 in place."""
+    import torch
+
+    enc.model = enc.model.to(torch.float32)
+    enc.dtype = torch.float32
+    if getattr(enc, "proj_w", None) is not None:
+        enc.proj_w = enc.proj_w.to(torch.float32)
+    if getattr(enc, "proj_b", None) is not None:
+        enc.proj_b = enc.proj_b.to(torch.float32)
 
 
 def package_versions() -> dict[str, str | None]:
@@ -145,6 +161,12 @@ def parse_args() -> argparse.Namespace:
         default=32768,
         help="max padded tokens per encode batch (0 = fixed --batch-size batches)",
     )
+    parser.add_argument(
+        "--no-text2sql-pin",
+        dest="text2sql_pin",
+        action="store_false",
+        help="score SyntheticText2SQL like every other task (default: fp32 at batch 32, see TEXT2SQL_PIN)",
+    )
     parser.add_argument("--revision", help="override the revision (default: SHA from models.lock.json)")
     parser.add_argument("--tasks", nargs="*", help="optional subset of task names (default: all 12)")
     parser.add_argument("--device", default="cpu", help="device for dense models (default: cpu)")
@@ -181,13 +203,14 @@ def main() -> None:
         if missing:
             raise SystemExit(f"unknown tasks: {sorted(missing)}")
 
+    enc: Any = None
     if args.local_model is not None:
         from focus_eval import LocalStudentEncoder, StaticEncoder  # noqa: PLC0415
 
         kind = args.model_kind if args.model_kind != "auto" else "student"
         used_revision = args.revision or _local_dir_revision(args.local_model, args.truncate_dim)
         if kind == "static":
-            enc: Any = StaticEncoder(str(args.local_model), local_only=True)
+            enc = StaticEncoder(str(args.local_model), local_only=True)
         else:
             enc = LocalStudentEncoder(
                 args.local_model,
@@ -225,20 +248,44 @@ def main() -> None:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     cache = mteb.ResultCache(cache_path=args.out_dir / "cache")
+    import torch
+
+    torch_dense = enc is not None and isinstance(getattr(enc, "model", None), torch.nn.Module)
+    pinned_tasks = [t for t in tasks if args.text2sql_pin and torch_dense and t.metadata.name in TEXT2SQL_PIN]
+    main_tasks = [t for t in tasks if t not in pinned_tasks]
+    overwrite = "always" if args.overwrite else "only-missing"
     started = time.monotonic()
-    result = mteb.evaluate(
-        model,
-        tasks,
-        cache=cache,
-        overwrite_strategy="always" if args.overwrite else "only-missing",
-        encode_kwargs={"batch_size": args.batch_size},
-        show_progress_bar=False,
-    )
+    task_results: list[Any] = []
+    if main_tasks:
+        result = mteb.evaluate(
+            model,
+            main_tasks,
+            cache=cache,
+            overwrite_strategy=overwrite,
+            encode_kwargs={"batch_size": args.batch_size},
+            show_progress_bar=False,
+        )
+        task_results.extend(result.task_results)
+    pins: dict[str, dict] = {}
+    if pinned_tasks:
+        _to_fp32(enc)
+        for t in pinned_tasks:
+            pin = TEXT2SQL_PIN[t.metadata.name]
+            pinned = mteb.evaluate(
+                model,
+                [t],
+                cache=mteb.ResultCache(cache_path=args.out_dir / "cache-pinned"),
+                overwrite_strategy=overwrite,
+                encode_kwargs={"batch_size": pin["batch_size"]},
+                show_progress_bar=False,
+            )
+            task_results.extend(pinned.task_results)
+            pins[t.metadata.name] = pin
     elapsed = time.monotonic() - started
 
     task_meta = {t.metadata.name: t.metadata for t in tasks}
     per_task: dict[str, dict] = {}
-    for tr in result.task_results:
+    for tr in task_results:
         md_ = task_meta[tr.task_name]
         per_task[tr.task_name] = {
             "main_score": 100 * float(tr.get_score()),
@@ -258,6 +305,7 @@ def main() -> None:
         "max_length_arg": args.max_length,
         "max_tokens_used": getattr(getattr(model, "mteb_model_meta", None), "max_tokens", None),
         "token_budget": args.token_budget,
+        "pinned_tasks": pins,
         "revision": used_revision,
         "device": args.device,
         "n_tasks": len(per_task),
