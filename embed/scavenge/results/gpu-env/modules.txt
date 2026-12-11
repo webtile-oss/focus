@@ -1,0 +1,39 @@
+# before
+github.com/webtile-oss/focus/embed/scavenge/gomlxbench
+github.com/gomlx/bsplines v0.2.0
+github.com/gomlx/compute v0.1.33
+github.com/gomlx/compute-onnx v0.1.33
+github.com/gomlx/exceptions v0.0.3
+github.com/gomlx/go-darwinml v0.1.10
+github.com/gomlx/go-huggingface v0.4.40
+github.com/gomlx/go-xla v0.4.33
+github.com/gomlx/gomlx v0.28.39
+github.com/gomlx/onnx-gomlx v0.5.36
+github.com/knights-analytics/hugot v0.9.0
+exit=0
+# superseded: after go get github.com/gomlx/go-darwinml@latest (build failed, see errors.jsonl)
+github.com/webtile-oss/focus/embed/scavenge/gomlxbench
+github.com/gomlx/bsplines v0.2.0
+github.com/gomlx/compute v0.1.41
+github.com/gomlx/compute-onnx v0.1.33
+github.com/gomlx/exceptions v0.0.3
+github.com/gomlx/go-darwinml v0.1.19
+github.com/gomlx/go-huggingface v0.4.40
+github.com/gomlx/go-xla v0.4.33
+github.com/gomlx/gomlx v0.28.39
+github.com/gomlx/onnx-gomlx v0.5.36
+github.com/knights-analytics/hugot v0.9.0
+exit=0
+# after
+github.com/webtile-oss/focus/embed/scavenge/gomlxbench
+github.com/gomlx/bsplines v0.2.0
+github.com/gomlx/compute v0.1.33
+github.com/gomlx/compute-onnx v0.1.33
+github.com/gomlx/exceptions v0.0.3
+github.com/gomlx/go-darwinml v0.1.10
+github.com/gomlx/go-huggingface v0.4.40
+github.com/gomlx/go-xla v0.4.33
+github.com/gomlx/gomlx v0.28.39
+github.com/gomlx/onnx-gomlx v0.5.36
+github.com/knights-analytics/hugot v0.9.0
+exit=0

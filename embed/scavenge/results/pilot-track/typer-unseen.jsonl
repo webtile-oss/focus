@@ -1,0 +1,62 @@
+{"set": "open", "query": "🚀 Roadmap", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Compress middleware: matchAcceptEncoding uses substring match and ignores q=0", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "RouteHeaders can choose different matching handlers for identical requests", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Subdomain example in route_headers.go not working", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Undefined Route Request Leads to Infinite Loop in route matching", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Brotli compression not working ```", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.Walk missing routes Similarly to https://github.com/go-chi/chi/issues/750, I'm trying to use chi.Walk() to get a report of all routes", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Logger: defaultLogEntry.Panic() does not respect 'NoColor' of DefaultLogFormatter", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Logger: defaultLogEntry.Panic() does not respect 'NoColor' of DefaultLogFormatter", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Compress should by default compress `text/xml`, `application/xml`,  and arguably `text/*`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Feature: on Go 1.23+, fill `(*http.Request).Pattern` with RoutePattern data", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "httpFancyWriter.ReadFrom double-counts BytesWritten when Tee is set", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.Walk no longer sees routes with custom HTTP methods", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.RouteContext(r.Context()).RoutePattern() returns \"\" with a route like this", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "httptest.ResponseRecorder incompatible with Logger in chi v1.5.2+ (including v5.0.2)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Possible regression in 1.5.2: middleware got instantiated and invoked twice", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Empty path param always passes regexp validation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Throttle Middleware Routing issue Apologies for vague title, I'm not quite sure how to phrase it", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Mux.With does not copy custom handlers", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "isToday(new UTCDate()) => false There is an issue with the [isToday function](https://date-fns.org/v3.4.0/docs/isToday)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Long time formats for Czech do not include number of hours", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "roundToNearestMinutes roundingMethod producing unexpected results", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "3.0.0 - Errors when running typedoc on code that uses date-fns", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "CS locale parsing errors In the `cs` locale, we are unable to parse a few date parts due to incorrect regexes used", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "date-fns turkish problem `", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Following \"Change Log\" link in docs is broken with anchor ref", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "parse returns invalid date for et locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Wrong `formatRelative` for the  `locale/es` package.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "\"Format string contains an unescaped latin alphabet character `v`\" using \"formatRelative\" and \"sk\" locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "nextDay/nextTuesday/nextMonday tests is failing Some of the tests are failing.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "getWeekOfYear change is breaking react-datepicker with no locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Change documentation to avoid loading *all* locales in generated bundles", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Incorrect results for formatDistance when crossing DST boundaries", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "nextDay/nextTuesday/nextMonday tests is failing Some of the tests are failing.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Inconsistency between addMonths & differenceInMonths for February dates", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Scottish Gaelic locale issues Since we've started using `date-fns` for Scottish Gaelic dates on the BBC News website in production", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`bash-completions` package is actually `bash-completion`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "BUG: Panic when given --usage .", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`[arg(value=…)]` parameter ignores argument forwarded via dependency (regression in 1.54.0)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "just autocomplete with modules is now broken", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "What are `?` parameters? This may be a typo", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`[arg]` pattern anchoring method is too issue-prone", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Expected behavior of `env('FOO') || 'DEFAULT_VALUE'`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Docs for working-directory attribute have incorrect syntax", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Rust 1.83 warnings With Rust/Cargo 1.83.0, installing `just` master produces this warning -", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Warning when compiling with Rust 1.80", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Wrong number of arguments error incorrectly says functions take zero arguments", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Documentation: Relative path issue with `justfile_directory()`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`unexport` is not backwards-compatible Was playing with the new `unexport` syntax for `vim-just` and found some weird-looking backwards-incompatible behavior:", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "1.27.0 broke completion when using alias", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Recipe listing has wrong indentation when nested modules are used", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Install curl command does not work with 1.23.0", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Justfile in this repository contains an invalid shebang", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "[docs] Links not working in just book", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Install script is no longer working", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "absolute_path is not relative to invocation directory", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "dotenv-load seems to default to false, documentation disagrees", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Typo in README? The experpt from [README](https://github.com/casey/just#environment-variables-1)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "status_error and exit_status tests fail on Alpine Linux / musl", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Bad error message for cyclical variable declarations", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Changelog mentions 2020 instead of 2021", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "crash when trying to access invalid sub-command", "status": "none", "returned_count": 0, "exit_code": 0}

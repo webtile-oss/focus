@@ -1,0 +1,85 @@
+{"set": "open", "query": "Default values in dotenv files not acknowledged", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "support aliases for groups", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "Add an `[exclusive]` recipe attribute for interactive parallel execution", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add per-recipe execution timeouts and a run-wide `--timeout` flag", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Wishlist: order-only / wait-for dependencies", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Provide formatting options for default-list", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "zsh completion: prefer recipes over files, and complete module recipes after a space", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Evaluate default parameters for `--usage` and `--list` (at least const expressions)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Support variadic `*args` and `+args` in user-defined functions", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "`just --fmt` should preserve single-value attribute syntax", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Support hierarchical recipe groups for monorepo service commands", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Completions for sub-directory Justfiles are missing/broken.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Suggestion: Rename documentation title to \"The Just Book\"", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature request: `set script-quiet` setting to make `@` consistently mean \"mute\" for shebang/script recipes", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Consider allowing arguments to be mutually exclusive", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Complete recipe parameters and `arg` flags in Zsh", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Cached recipe tracking issue", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "`set lists` tracking issue", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature request: `--events-fd <FD>` — machine-readable NDJSON recipe-execution events", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add shebang recipe interpolation docs", "status": "found", "returned_count": 3, "exit_code": 0}
+{"set": "open", "query": "dotenv as recipe attribute", "status": "found", "returned_count": 3, "exit_code": 0}
+{"set": "open", "query": "Whole-file documentation", "status": "found", "returned_count": 3, "exit_code": 0}
+{"set": "open", "query": "Chooser - support recipes with arguments and broader shell support", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "attribute to require interactive terminal", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Allow some functions in const contexts", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Stabilize user-defined functions", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Pull requests are disabled", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add a cheatsheet", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Add `relative_path()` to help with multi-platform relpath computation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Any way to --dump all recipes also for recipes not supported on platform via e.g. [windows]", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Allow un-prefixed just commands if running from same dir as submodule", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Clickable URL escape sequence", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Consider retiring Chinese manual translation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature: Auto-generate recipe aliases from first letters of words", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Exit parallel recipe if any dependencies exit", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "The  `[no-cd]` attribute doesn't respect the `working-directory` of dependents", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Update loongarch64 release builds to use `gcc-loongarch64-linux-gnu` package", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Allow importing from `node_modules` without having to specify `./node_modules` path", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature request: \"--list-settings\" flag", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Should `absolute_path` expand tildes?", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Hierarchical .env file loading with `dotenv-recursive` option", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "option to debug variables, includes, env files.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "When using `[positional-arguments]`, \"$@\" is not expanded in a command's echo", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "How about a devcontainer feature?", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature Request: Show recipe source files in `--list` output (similar to `git config --show-origin`)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "submodule recipes should respect `JUST_WORKING_DIR` environment variable and `--working-directory` command line parameter", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "doesn't work out of the box on Ubuntu on WSL on Windows 11", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "[feature request] Expand file lists with wildcards for Windows", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "windows absolute path handling not compatible with git bash", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "[no-cd] attribute ignored by the absolute_path/canonicalize functions", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Compress middleware: matchAcceptEncoding uses substring match and ignores q=0", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "RouteHeaders can choose different matching handlers for identical requests", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Subdomain example in route_headers.go not working", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Undefined Route Request Leads to Infinite Loop in route matching", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Brotli compression not working ```", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.Walk missing routes Similarly to https://github.com/go-chi/chi/issues/750, I'm trying to use chi.Walk() to get a report of all routes", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Logger: defaultLogEntry.Panic() does not respect 'NoColor' of DefaultLogFormatter", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Logger: defaultLogEntry.Panic() does not respect 'NoColor' of DefaultLogFormatter", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "middleware.Compress should by default compress `text/xml`, `application/xml`,  and arguably `text/*`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Feature: on Go 1.23+, fill `(*http.Request).Pattern` with RoutePattern data", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "httpFancyWriter.ReadFrom double-counts BytesWritten when Tee is set", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.Walk no longer sees routes with custom HTTP methods", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "chi.RouteContext(r.Context()).RoutePattern() returns \"\" with a route like this", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "httptest.ResponseRecorder incompatible with Logger in chi v1.5.2+ (including v5.0.2)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Possible regression in 1.5.2: middleware got instantiated and invoked twice", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Empty path param always passes regexp validation", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Throttle Middleware Routing issue Apologies for vague title, I'm not quite sure how to phrase it", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:chi", "query": "Mux.With does not copy custom handlers", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "isToday(new UTCDate()) => false There is an issue with the [isToday function](https://date-fns.org/v3.4.0/docs/isToday)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Long time formats for Czech do not include number of hours", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "roundToNearestMinutes roundingMethod producing unexpected results", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "3.0.0 - Errors when running typedoc on code that uses date-fns", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "CS locale parsing errors In the `cs` locale, we are unable to parse a few date parts due to incorrect regexes used", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "date-fns turkish problem `", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Following \"Change Log\" link in docs is broken with anchor ref", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "parse returns invalid date for et locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Wrong `formatRelative` for the  `locale/es` package.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "\"Format string contains an unescaped latin alphabet character `v`\" using \"formatRelative\" and \"sk\" locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "nextDay/nextTuesday/nextMonday tests is failing Some of the tests are failing.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "getWeekOfYear change is breaking react-datepicker with no locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Change documentation to avoid loading *all* locales in generated bundles", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Incorrect results for formatDistance when crossing DST boundaries", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "nextDay/nextTuesday/nextMonday tests is failing Some of the tests are failing.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Inconsistency between addMonths & differenceInMonths for February dates", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Scottish Gaelic locale issues Since we've started using `date-fns` for Scottish Gaelic dates on the BBC News website in production", "status": "none", "returned_count": 0, "exit_code": 0}

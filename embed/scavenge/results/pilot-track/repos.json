@@ -1,0 +1,58 @@
+{
+  "repos": [
+    {
+      "repo": "go-chi/chi",
+      "lang": "go",
+      "head_sha": "7a71d40988a63728d8a700c0667325ed29fd3933",
+      "commit_count": 853,
+      "license_files": [
+        "LICENSE"
+      ],
+      "gh_spdx_id": "",
+      "gh_license_info_raw": {
+        "key": "mit",
+        "name": "MIT License",
+        "nickname": ""
+      }
+    },
+    {
+      "repo": "fastapi/typer",
+      "lang": "python",
+      "head_sha": "2af372f774cbd108a2c00a2511701beaa8101325",
+      "commit_count": 1842,
+      "license_files": [
+        "LICENSE"
+      ],
+      "gh_spdx_id": "",
+      "gh_license_info_raw": {
+        "key": "mit",
+        "name": "MIT License",
+        "nickname": ""
+      }
+    },
+    {
+      "repo": "date-fns/date-fns",
+      "lang": "ts",
+      "head_sha": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+      "commit_count": 2603,
+      "license_files": [],
+      "gh_spdx_id": "",
+      "gh_license_info_raw": null
+    },
+    {
+      "repo": "casey/just",
+      "lang": "rust",
+      "head_sha": "c03e6340d3f31a789d3a7d7beb68a28130a35c26",
+      "commit_count": 2027,
+      "license_files": [
+        "LICENSE"
+      ],
+      "gh_spdx_id": "",
+      "gh_license_info_raw": {
+        "key": "cc0-1.0",
+        "name": "Creative Commons Zero v1.0 Universal",
+        "nickname": ""
+      }
+    }
+  ]
+}

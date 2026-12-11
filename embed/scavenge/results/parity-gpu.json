@@ -1,0 +1,38 @@
+{
+  "reference": "/Users/salography/.local/state/pi/tmp/scavenge/laneM/out/ref-granite-small-r2.json",
+  "model": "granite-small-r2",
+  "dims": {
+    "ref_fp32": [
+      384
+    ]
+  },
+  "go_vs_ref_fp32": {
+    "per_text": [
+      0.9999999999447637,
+      0.9999999999581509,
+      0.9999999999679743,
+      0.9999999999592829,
+      0.9999999999613494,
+      0.9999999999454827,
+      0.9999999999662335,
+      0.9999999999405265,
+      0.9907528330349838,
+      0.9898163600574961,
+      0.9990518532520322,
+      0.9992269528256474,
+      0.9994799475910541,
+      0.9993684862553616,
+      0.9960670641984888,
+      0.9992683093228115
+    ],
+    "min": 0.9898163600574961,
+    "mean": 0.9983144878863525
+  },
+  "go_vs_ref_fp32_reason": null,
+  "mps_vs_ref_fp32": null,
+  "mps_vs_ref_fp32_reason": "file missing: /Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/vectors-granite-mps.json",
+  "mlx_vs_ref_fp32": null,
+  "mlx_vs_ref_fp32_reason": "file missing: /Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/vectors-granite-mlx.json",
+  "mlx-dynamic_vs_ref_fp32": null,
+  "mlx-dynamic_vs_ref_fp32_reason": "file missing: /Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/vectors-granite-mlx-dynamic.json"
+}

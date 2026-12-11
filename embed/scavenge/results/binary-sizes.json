@@ -1,0 +1,31 @@
+{
+  "builds": [
+    {
+      "name": "gomlxbench",
+      "command": "cd /Users/salography/Documents/GitHub/worktrees/focus/scavenge/embed/scavenge/gomlxbench && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /Users/salography/.local/state/pi/tmp/scavenge/laneM/out/gomlxbench .",
+      "exit_code": 0,
+      "bytes": 19729954
+    },
+    {
+      "name": "gomlxbench-simd",
+      "command": "cd /Users/salography/Documents/GitHub/worktrees/focus/scavenge/embed/scavenge/gomlxbench && CGO_ENABLED=0 GOEXPERIMENT=simd go build -trimpath -ldflags='-s -w' -o /Users/salography/.local/state/pi/tmp/scavenge/laneM/out/gomlxbench-simd .",
+      "exit_code": 0,
+      "bytes": 22841410
+    },
+    {
+      "name": "webtile-focus",
+      "command": "cd /Users/salography/Documents/GitHub/focus && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /Users/salography/.local/state/pi/tmp/scavenge/laneM/out/webtile-focus ./cmd/webtile-focus",
+      "exit_code": 0,
+      "bytes": 10502002
+    },
+    {
+      "name": "hello",
+      "command": "cd /Users/salography/.local/state/pi/tmp/scavenge/laneM/tmp/hello && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /Users/salography/.local/state/pi/tmp/scavenge/laneM/out/hello .",
+      "exit_code": 1,
+      "bytes": null,
+      "last_40_lines": [
+        "go: go.mod file not found in current directory or any parent directory; see 'go help modules'"
+      ]
+    }
+  ]
+}

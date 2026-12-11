@@ -1,0 +1,392 @@
+{
+  "reference": "/Users/salography/.local/state/pi/tmp/scavenge/laneM/out/ref-granite-small-r2.json",
+  "go_dump": "/Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/tokens-granite.json",
+  "texts_equal": true,
+  "all_equal": false,
+  "per_text": [
+    {
+      "index": 0,
+      "text": "retry the http request with exponential backoff after a 429",
+      "equal": true,
+      "go_len": 14,
+      "ref_len": 14,
+      "first_diff_index": null
+    },
+    {
+      "index": 1,
+      "text": "where is the workspace symbol index rebuilt after a file save",
+      "equal": true,
+      "go_len": 13,
+      "ref_len": 13,
+      "first_diff_index": null
+    },
+    {
+      "index": 2,
+      "text": "parse the daemon socket path from the environment",
+      "equal": true,
+      "go_len": 11,
+      "ref_len": 11,
+      "first_diff_index": null
+    },
+    {
+      "index": 3,
+      "text": "function that splits camelCase identifiers into tokens",
+      "equal": true,
+      "go_len": 10,
+      "ref_len": 10,
+      "first_diff_index": null
+    },
+    {
+      "index": 4,
+      "text": "close the language server process when the workspace is idle",
+      "equal": true,
+      "go_len": 12,
+      "ref_len": 12,
+      "first_diff_index": null
+    },
+    {
+      "index": 5,
+      "text": "validate the bearer token on loopback requests",
+      "equal": true,
+      "go_len": 11,
+      "ref_len": 11,
+      "first_diff_index": null
+    },
+    {
+      "index": 6,
+      "text": "merge duplicate search results by canonical url",
+      "equal": true,
+      "go_len": 9,
+      "ref_len": 9,
+      "first_diff_index": null
+    },
+    {
+      "index": 7,
+      "text": "load configuration flags then environment then file",
+      "equal": true,
+      "go_len": 9,
+      "ref_len": 9,
+      "first_diff_index": null
+    },
+    {
+      "index": 8,
+      "text": "internal/agentskill/agentskill.go function Render\nfunc Render(command string) []byte {\n\tif command == \"\" || command == brand.BinaryName {\n\t\treturn []byte(source)\n\t}\n\tquoted := \"`\" + command + \"`\"\n\tif strings.Contains(command, \"`\") {\n\t\tquoted = `\"` + command + `\"`\n\t}\n\tnote := \"On this machine, run it as \" + quoted + \": `\" + brand.BinaryName + \"` is not on PATH as this command. \" +\n\t\t\"Use that path wherever this file says `\" + brand.BinaryName + \"`.\\n\\n\"\n\ti := strings.Index(source, title)\n\tif i < 0 {\n\t\treturn []byte(source)\n\t}\n\tcut := i + len(title)\n\treturn []byte(source[:cut] + note + source[cut:])\n}",
+      "equal": false,
+      "go_len": 194,
+      "ref_len": 209,
+      "first_diff_index": 24,
+      "go_window": {
+        "start": 19,
+        "ids": [
+          2876,
+          10,
+          8168,
+          8833,
+          551,
+          996,
+          338,
+          3923,
+          2295,
+          4890,
+          2785
+        ]
+      },
+      "ref_window": {
+        "start": 19,
+        "ids": [
+          2876,
+          10,
+          8168,
+          8833,
+          551,
+          187,
+          186,
+          338,
+          3923,
+          2295,
+          4890
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "text": "internal/agentskill/agentskill.go function Managed\nfunc Managed(data []byte) bool {\n\tif len(data) > markerWindow {\n\t\tdata = data[:markerWindow]\n\t}\n\tfor line := range bytes.SplitSeq(data, []byte(\"\\n\")) {\n\t\tif bytes.HasPrefix(bytes.TrimSpace(line), []byte(markerPrefix)) {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}",
+      "equal": false,
+      "go_len": 96,
+      "ref_len": 105,
+      "first_diff_index": 24,
+      "go_window": {
+        "start": 19,
+        "ids": [
+          8168,
+          8833,
+          10,
+          7301,
+          551,
+          996,
+          338,
+          8472,
+          9,
+          2203,
+          10
+        ]
+      },
+      "ref_window": {
+        "start": 19,
+        "ids": [
+          8168,
+          8833,
+          10,
+          7301,
+          551,
+          187,
+          186,
+          338,
+          8472,
+          9,
+          2203
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "text": "internal/brand/brand.go function Products\nfunc Products() []Product {\n\treturn []Product{ProductFocus}\n}",
+      "equal": false,
+      "go_len": 28,
+      "ref_len": 29,
+      "first_diff_index": 17,
+      "go_window": {
+        "start": 12,
+        "ids": [
+          23910,
+          1082,
+          8168,
+          13443,
+          551,
+          996,
+          2309,
+          8168,
+          13443,
+          92,
+          13443
+        ]
+      },
+      "ref_window": {
+        "start": 12,
+        "ids": [
+          23910,
+          1082,
+          8168,
+          13443,
+          551,
+          187,
+          186,
+          2309,
+          8168,
+          13443,
+          92
+        ]
+      }
+    },
+    {
+      "index": 11,
+      "text": "internal/brand/brand.go function Catalog\nfunc Catalog() []Product {\n\treturn []Product{ProductScrape, ProductFocus}\n}",
+      "equal": false,
+      "go_len": 32,
+      "ref_len": 33,
+      "first_diff_index": 17,
+      "go_window": {
+        "start": 12,
+        "ids": [
+          48286,
+          1082,
+          8168,
+          13443,
+          551,
+          996,
+          2309,
+          8168,
+          13443,
+          92,
+          13443
+        ]
+      },
+      "ref_window": {
+        "start": 12,
+        "ids": [
+          48286,
+          1082,
+          8168,
+          13443,
+          551,
+          187,
+          186,
+          2309,
+          8168,
+          13443,
+          92
+        ]
+      }
+    },
+    {
+      "index": 12,
+      "text": "internal/brand/brand.go function MCPServerName\nfunc MCPServerName() string {\n\treturn BinaryName\n}",
+      "equal": false,
+      "go_len": 29,
+      "ref_len": 30,
+      "first_diff_index": 22,
+      "go_window": {
+        "start": 17,
+        "ids": [
+          17188,
+          2402,
+          1082,
+          2876,
+          551,
+          996,
+          2309,
+          43085,
+          2402,
+          187,
+          94
+        ]
+      },
+      "ref_window": {
+        "start": 17,
+        "ids": [
+          17188,
+          2402,
+          1082,
+          2876,
+          551,
+          187,
+          186,
+          2309,
+          43085,
+          2402,
+          187
+        ]
+      }
+    },
+    {
+      "index": 13,
+      "text": "internal/brand/brand.go function MCPServerTitle\nfunc MCPServerTitle() string {\n\treturn ProductFocus.Title\n}",
+      "equal": false,
+      "go_len": 31,
+      "ref_len": 32,
+      "first_diff_index": 22,
+      "go_window": {
+        "start": 17,
+        "ids": [
+          17188,
+          13408,
+          1082,
+          2876,
+          551,
+          996,
+          2309,
+          13126,
+          26078,
+          15,
+          13408
+        ]
+      },
+      "ref_window": {
+        "start": 17,
+        "ids": [
+          17188,
+          13408,
+          1082,
+          2876,
+          551,
+          187,
+          186,
+          2309,
+          13126,
+          26078,
+          15
+        ]
+      }
+    },
+    {
+      "index": 14,
+      "text": "internal/brand/brand.go function ToolTitle\nfunc ToolTitle(action string) string {\n\taction = strings.TrimSpace(action)\n\tif action == \"\" {\n\t\treturn ProductFocus.Title\n\t}\n\treturn ProductFocus.Title + \" \" + action\n}",
+      "equal": false,
+      "go_len": 59,
+      "ref_len": 64,
+      "first_diff_index": 21,
+      "go_window": {
+        "start": 16,
+        "ids": [
+          1913,
+          2876,
+          10,
+          2876,
+          551,
+          996,
+          1913,
+          426,
+          11559,
+          15,
+          49624
+        ]
+      },
+      "ref_window": {
+        "start": 16,
+        "ids": [
+          1913,
+          2876,
+          10,
+          2876,
+          551,
+          187,
+          186,
+          1913,
+          426,
+          11559,
+          15
+        ]
+      }
+    },
+    {
+      "index": 15,
+      "text": "internal/brand/brand.go function EnvPrefix\nfunc EnvPrefix() string {\n\treturn strings.ReplaceAll(strings.ToUpper(BinaryName), \"-\", \"_\") + \"_\"\n}",
+      "equal": false,
+      "go_len": 43,
+      "ref_len": 44,
+      "first_diff_index": 18,
+      "go_window": {
+        "start": 13,
+        "ids": [
+          47684,
+          27111,
+          1082,
+          2876,
+          551,
+          996,
+          2309,
+          11559,
+          15,
+          34435,
+          3074
+        ]
+      },
+      "ref_window": {
+        "start": 13,
+        "ids": [
+          47684,
+          27111,
+          1082,
+          2876,
+          551,
+          187,
+          186,
+          2309,
+          11559,
+          15,
+          34435
+        ]
+      }
+    }
+  ]
+}

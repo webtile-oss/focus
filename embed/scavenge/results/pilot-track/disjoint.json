@@ -1,0 +1,48 @@
+{
+  "source": "/Users/salography/Documents/GitHub/focus/embed/data/issues/repos.json",
+  "repos_json_count": 750,
+  "excluded_list": [
+    "spf13/cobra",
+    "pallets/click",
+    "colinhacks/zod",
+    "BurntSushi/ripgrep",
+    "charmbracelet/bubbletea",
+    "encode/httpx",
+    "honojs/hono",
+    "clap-rs/clap"
+  ],
+  "repositories": [
+    {
+      "repo": "go-chi/chi",
+      "lang": "go",
+      "in_repos_json": false,
+      "matched_entry": [],
+      "in_excluded_list": false,
+      "blocked": false
+    },
+    {
+      "repo": "fastapi/typer",
+      "lang": "python",
+      "in_repos_json": false,
+      "matched_entry": [],
+      "in_excluded_list": false,
+      "blocked": false
+    },
+    {
+      "repo": "date-fns/date-fns",
+      "lang": "ts",
+      "in_repos_json": false,
+      "matched_entry": [],
+      "in_excluded_list": false,
+      "blocked": false
+    },
+    {
+      "repo": "casey/just",
+      "lang": "rust",
+      "in_repos_json": false,
+      "matched_entry": [],
+      "in_excluded_list": false,
+      "blocked": false
+    }
+  ]
+}

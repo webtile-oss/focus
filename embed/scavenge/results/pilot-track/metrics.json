@@ -1,0 +1,175 @@
+{
+  "repositories": {
+    "chi": {
+      "n_links": 18,
+      "issue": {
+        "rows": 18,
+        "recall_at_1": 0.4444444444444444,
+        "recall_at_3": 0.5,
+        "mrr": 0.4722222222222222,
+        "found_rate": 0.5555555555555556
+      },
+      "pr": {
+        "rows": 18,
+        "recall_at_1": 0.7222222222222222,
+        "recall_at_3": 0.9444444444444444,
+        "mrr": 0.8333333333333334,
+        "found_rate": 0.9444444444444444
+      },
+      "silence_open": {
+        "rows": 49,
+        "count": 33,
+        "share": 0.673469387755102
+      },
+      "silence_cross": {
+        "rows": 43,
+        "count": 40,
+        "share": 0.9302325581395349
+      },
+      "mine_wall_seconds": 1.4,
+      "mine_response": {
+        "repo_id": "519a53009ebff16f",
+        "commits_scanned": 784,
+        "sessions_scanned": 0,
+        "cards_created": 88,
+        "cards_deduped": 0,
+        "cochange_edges": 230
+      }
+    },
+    "typer": {
+      "n_links": 0,
+      "issue": {
+        "rows": 0,
+        "recall_at_1": null,
+        "recall_at_3": null,
+        "mrr": null,
+        "found_rate": null
+      },
+      "pr": {
+        "rows": 0,
+        "recall_at_1": null,
+        "recall_at_3": null,
+        "mrr": null,
+        "found_rate": null
+      },
+      "silence_open": {
+        "rows": 1,
+        "count": 1,
+        "share": 1.0
+      },
+      "silence_cross": {
+        "rows": 61,
+        "count": 61,
+        "share": 1.0
+      },
+      "mine_wall_seconds": 0.27,
+      "mine_response": {
+        "repo_id": "451729a9baf8bec3",
+        "commits_scanned": 1812,
+        "sessions_scanned": 0,
+        "cards_created": 0,
+        "cards_deduped": 0,
+        "cochange_edges": 458
+      }
+    },
+    "date-fns": {
+      "n_links": 17,
+      "issue": {
+        "rows": 17,
+        "recall_at_1": 0.0,
+        "recall_at_3": 0.0,
+        "mrr": 0.0,
+        "found_rate": 0.11764705882352941
+      },
+      "pr": {
+        "rows": 17,
+        "recall_at_1": 0.0,
+        "recall_at_3": 0.0,
+        "mrr": 0.0,
+        "found_rate": 0.47058823529411764
+      },
+      "silence_open": {
+        "rows": 50,
+        "count": 43,
+        "share": 0.86
+      },
+      "silence_cross": {
+        "rows": 44,
+        "count": 44,
+        "share": 1.0
+      },
+      "mine_wall_seconds": 4.08,
+      "mine_response": {
+        "repo_id": "0a81ebf07b0a3de1",
+        "commits_scanned": 2451,
+        "sessions_scanned": 0,
+        "cards_created": 398,
+        "cards_deduped": 0,
+        "cochange_edges": 2001
+      }
+    },
+    "just": {
+      "n_links": 26,
+      "issue": {
+        "rows": 26,
+        "recall_at_1": 0.3076923076923077,
+        "recall_at_3": 0.3076923076923077,
+        "mrr": 0.3076923076923077,
+        "found_rate": 0.5
+      },
+      "pr": {
+        "rows": 26,
+        "recall_at_1": 0.6923076923076923,
+        "recall_at_3": 0.8461538461538461,
+        "mrr": 0.7564102564102565,
+        "found_rate": 0.9230769230769231
+      },
+      "silence_open": {
+        "rows": 50,
+        "count": 37,
+        "share": 0.74
+      },
+      "silence_cross": {
+        "rows": 35,
+        "count": 35,
+        "share": 1.0
+      },
+      "mine_wall_seconds": 1.73,
+      "mine_response": {
+        "repo_id": "419019468d477854",
+        "commits_scanned": 2025,
+        "sessions_scanned": 0,
+        "cards_created": 169,
+        "cards_deduped": 0,
+        "cochange_edges": 1894
+      }
+    }
+  },
+  "pooled": {
+    "n_links": 61,
+    "issue": {
+      "rows": 61,
+      "recall_at_1": 0.26229508196721313,
+      "recall_at_3": 0.2786885245901639,
+      "mrr": 0.27049180327868855,
+      "found_rate": 0.4098360655737705
+    },
+    "pr": {
+      "rows": 61,
+      "recall_at_1": 0.5081967213114754,
+      "recall_at_3": 0.639344262295082,
+      "mrr": 0.5683060109289617,
+      "found_rate": 0.8032786885245902
+    },
+    "silence_open": {
+      "rows": 150,
+      "count": 114,
+      "share": 0.76
+    },
+    "silence_cross": {
+      "rows": 183,
+      "count": 180,
+      "share": 0.9836065573770492
+    }
+  }
+}

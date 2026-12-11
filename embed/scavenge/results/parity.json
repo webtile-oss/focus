@@ -1,0 +1,79 @@
+{
+  "granite-small-r2": {
+    "go_fp32_vs_ref_fp32": {
+      "per_text": [
+        0.9999999999997513,
+        0.9999999999998002,
+        0.9999999999998377,
+        0.9999999999998024,
+        0.9999999999998498,
+        0.9999999999996803,
+        0.999999999999804,
+        0.9999999999997814,
+        0.9907527323254565,
+        0.9898157310309835,
+        0.9990517889010745,
+        0.9992268880266006,
+        0.9994798776546002,
+        0.9993684232058432,
+        0.9960669841856544,
+        0.9992683410124126
+      ],
+      "min": 0.9898157310309835,
+      "mean": 0.9983144228963083
+    },
+    "go_int8_vs_go_fp32": {
+      "per_text": [
+        0.9964723531453182,
+        0.9971370042591359,
+        0.9977260174500353,
+        0.9977629876531855,
+        0.997162768419857,
+        0.9971188198851647,
+        0.9974377344748491,
+        0.9977669767419809,
+        0.9916028321939457,
+        0.9921505713514055,
+        0.9935454854384912,
+        0.9922813296778102,
+        0.9946159692463862,
+        0.9937755843016463,
+        0.9939486469902349,
+        0.9931767932428339
+      ],
+      "min": 0.9916028321939457,
+      "mean": 0.9952301171545176
+    },
+    "dims": {
+      "go_fp32": [
+        384
+      ],
+      "go_int8": [
+        384
+      ],
+      "ref_fp32": [
+        384
+      ]
+    }
+  },
+  "ettin-32m": {
+    "go_fp32_vs_ref_fp32": null,
+    "go_fp32_vs_ref_fp32_reason": "file missing: /Users/salography/.local/state/pi/tmp/scavenge/laneM/out/vectors-ettin-32m-fp32.json",
+    "go_int8_vs_go_fp32": null,
+    "go_int8_vs_go_fp32_reason": "file missing: /Users/salography/.local/state/pi/tmp/scavenge/laneM/out/vectors-ettin-32m-int8.json",
+    "dims": {
+      "go_fp32": null,
+      "go_int8": null,
+      "ref_fp32": [
+        50368
+      ]
+    }
+  },
+  "ettin-32m-body": {
+    "go_fp32_vs_ref_fp32": null,
+    "go_fp32_vs_ref_fp32_reason": "reranker model, not an embedding model: vector dumps, reference.py and parity skipped",
+    "go_int8_vs_go_fp32": null,
+    "go_int8_vs_go_fp32_reason": "reranker model, not an embedding model: vector dumps, reference.py and parity skipped",
+    "dims": null
+  }
+}

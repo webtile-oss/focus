@@ -1,0 +1,255 @@
+[
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "config.json",
+    "http_status": 200,
+    "bytes": 1526,
+    "sha256": "1a1710c20911da8c96179716bf44058e54cca6fa7952cce77be83ef05edae3ee"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "config.json",
+    "http_status": 200,
+    "bytes": 1881,
+    "sha256": "dfbc89d8af11abb7a976d735fd49f151a7c5e9d3d958b4384c6b9559555a2633"
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "tokenizer.json",
+    "http_status": 200,
+    "bytes": 2128614,
+    "sha256": "feeb83348dcb033bc6b9d2e1f7906ca9eb2d122845000c9416d894d7c2927149"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "tokenizer.json",
+    "http_status": 200,
+    "bytes": 2128614,
+    "sha256": "feeb83348dcb033bc6b9d2e1f7906ca9eb2d122845000c9416d894d7c2927149"
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "tokenizer_config.json",
+    "http_status": 200,
+    "bytes": 20839,
+    "sha256": "ce06781b38bb393db68c9e0709bddd31ef5d88f2c6fbb3fd9f369778fb85e451"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "tokenizer_config.json",
+    "http_status": 200,
+    "bytes": 387,
+    "sha256": "7bdc8aa07ab28482e63678060a3f239f59f7a93105f37369abae951bde28ccc4"
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "special_tokens_map.json",
+    "http_status": 200,
+    "bytes": 694,
+    "sha256": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "special_tokens_map.json",
+    "http_status": 404,
+    "bytes": null,
+    "sha256": null,
+    "curl_exit": 56
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "onnx/model.onnx",
+    "http_status": 200,
+    "bytes": 182504,
+    "sha256": "cddb145cd1147ec24a3908b2ca2602b98b20a3d198365cff270b7cb26c98179e"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "onnx/model.onnx",
+    "http_status": 200,
+    "bytes": 83459,
+    "sha256": "556fa7ce1a5a9b47bb250abc10a4ee956e49f3489c6737b1a9d038237acdf4eb"
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "onnx/model.onnx_data",
+    "http_status": 200,
+    "bytes": 194844160,
+    "sha256": "86a3a705d4598615894d89540ea71a3d9bbdb17a315e79edcd5dfc737222834b"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "onnx/model.onnx_data",
+    "http_status": 200,
+    "bytes": 132420864,
+    "sha256": "165bce27fa06137972f9e1188e7c1949d1e1522170e99d7a66cb09fdfa31cb8f"
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "onnx/model_quantized.onnx",
+    "http_status": 200,
+    "bytes": 598902,
+    "sha256": "a3fad524afc3f060216a8ddbb1ac89c9b6498fba8995b5718bde879076a2e9ba"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "onnx/model_quantized.onnx",
+    "http_status": 200,
+    "bytes": 332289,
+    "sha256": "77485a799b456335947993ab72b49fbfbbd7ebf510b39cd29dfd2fbe8376d4ad"
+  },
+  {
+    "model": "granite-small-r2",
+    "repo": "onnx-community/granite-embedding-small-english-r2-ONNX",
+    "revision": "1dc7835ba0cb9c76a3618d0bf0c427c97671b3c8",
+    "path": "onnx/model_quantized.onnx_data",
+    "http_status": 200,
+    "bytes": 51885568,
+    "sha256": "1f4cf47e4adec7f7ae09db03d071ba8667e07f9a4203142c7efa8d37fe453597"
+  },
+  {
+    "model": "ettin-32m",
+    "repo": "onnx-community/ettin-encoder-32m-ONNX",
+    "revision": "37b0e13e959679e9bd8a5cf4b7b49eda17cd5042",
+    "path": "onnx/model_quantized.onnx_data",
+    "http_status": 200,
+    "bytes": 36353280,
+    "sha256": "f0c2bab7757383c2419091338b4bd08dfab6cf123604675a8c1d25e2f93b755d"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "config.json",
+    "saved_as": "config.json",
+    "http_status": 200,
+    "bytes": 1730,
+    "sha256": "a851a8c90dda8258ab60841d26cd68b69ce2e7950cf26cf7e61c8d30f9487cb9"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "tokenizer.json",
+    "saved_as": "tokenizer.json",
+    "http_status": 200,
+    "bytes": 3583327,
+    "sha256": "28c5e078e4c52aa37cf0e6de1a212878f3dbd58dd1c70466298efe0b6b86db35"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "tokenizer_config.json",
+    "saved_as": "tokenizer_config.json",
+    "http_status": 200,
+    "bytes": 488,
+    "sha256": "2b85302525d8c528a9e1fbaea2733472bd00d4755eae881441c8c52b90e2d600"
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "onnx/model.onnx",
+    "saved_as": "model.onnx",
+    "http_status": 200,
+    "bytes": 127737036,
+    "sha256": "31061d9f54e8303f5d95cf3433dcf99f50d5f6de283c3b8357452be8c824142f",
+    "onnx_io": {
+      "inputs": [
+        {
+          "name": "input_ids",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        },
+        {
+          "name": "attention_mask",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "last_hidden_state",
+          "shape": [
+            "batch_size",
+            "sequence_length",
+            384
+          ]
+        }
+      ],
+      "external_data_initializers": 0
+    }
+  },
+  {
+    "model": "ettin-32m-body",
+    "repo": "cross-encoder/ettin-reranker-32m-v1",
+    "revision": "b33e5ceb5110773ea9cf5e00c9bedc83a8c2afdd",
+    "path": "onnx/model_qint8_arm64.onnx",
+    "saved_as": "model_quantized.onnx",
+    "http_status": 200,
+    "bytes": 32416083,
+    "sha256": "92cdd69ba25685f50b13663f83724d6e8cc77344bb7c0441a26a428564b1c2f6",
+    "onnx_io": {
+      "inputs": [
+        {
+          "name": "input_ids",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        },
+        {
+          "name": "attention_mask",
+          "shape": [
+            "batch_size",
+            "sequence_length"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "last_hidden_state",
+          "shape": [
+            "batch_size",
+            "sequence_length",
+            384
+          ]
+        }
+      ],
+      "external_data_initializers": 0
+    }
+  }
+]

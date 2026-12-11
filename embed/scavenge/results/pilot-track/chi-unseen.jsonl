@@ -1,0 +1,92 @@
+{"set": "open", "query": "Explain zero BacklogTimeout in chi ThrottleWithOpts", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Walk: middleware slice kept from walkFn is overwritten when Walk visits another method of the route", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "URLFormat returns 404 for IDs with an encoded slash and a format suffix", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "A regexp route can match an empty path segment, and which one matches depends on the registration order", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "RouteHeaders misses exact mixed-case header value patterns", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Proposal: Native PASETO middleware", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Post your favorite third-party middleware here", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Expecting 405, getting routed to a param path instead", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "middleware.GetHead doesn't set Allow header", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Redirect for subrouters", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "Not throwing method not allowed, when I have not allowed a PUT method and have a POST method", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Returning A Singleton Middleware Handler Breaks Routing", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Using a named subpath in the URL", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Regex router pattern not matching as expected.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Content-Encoding header is not being properly parsed", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Is the CORS middleware repo still maintained?", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Broken chi.URLParam return empty string", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "OpenTelemetry Middleware Proposal", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Wildcard matching with regex pattern is not correctly parsing the path values", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Custom middleware recovery having to be duplicated", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "When registering a custom Middleware and a custom NotFoundHandler, both are executed when a 404 URL is loaded", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "URL params are not available inside middleware on the root router", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Feature: Expose Context.methodsAllowed for use by MethodNotAllowedHandler", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "How to test if a request path matches the pattern using chi router", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Middleware Chaining Not Respected by NotFound Handler", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "URLParam sometimes returns URL-encoded variables", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "Superfluous wildcard \"*\" keys in `URLParams` struct", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Duplicate Request ID if Use middleware several times", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Heartbeat middleware is not invoked when added to a subrouter", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "OpenTelemetry", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "CleanPath middleware does not work correctly with http CONNECT requests", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Encoded path will be decoded by `middleware.StripSlashes` and mismatch routers", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "[Proposal] Custom parser in recover middleware", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "`(mx *Mux) Match(...)` has surprising behaviour when using `(mx *Mux) Route(...)`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Feature: Include router option that prevents over writing routes", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "middleware.CleanPath doesn't work with other routers", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "middleware.AllowContentType not running for subroutes", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Matching parameters containing the delimiter", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Expose FindRoute on Mux to enable access to it in custom middleware", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Regex param doesn't match dots", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Empty character in regex not getting matched", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Support Router scopeed RegisterMethod ", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Issues with URL Params escaping and proposals to fix", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "URL encoded route parameters not handle correctly", "status": "found", "returned_count": 2, "exit_code": 0}
+{"set": "open", "query": "there may be a issue with one of the tests in mux_test", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "open", "query": "Fileserver example for an SPA (Single Page Application)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Routing bug with empty path component", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Inconsistent unescaping of URL parameters", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "open", "query": "Hi all, who's using chi in production?", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "cross:date-fns", "query": "isToday(new UTCDate()) => false There is an issue with the [isToday function](https://date-fns.org/v3.4.0/docs/isToday)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Long time formats for Czech do not include number of hours", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "roundToNearestMinutes roundingMethod producing unexpected results", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "3.0.0 - Errors when running typedoc on code that uses date-fns", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "CS locale parsing errors In the `cs` locale, we are unable to parse a few date parts due to incorrect regexes used", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "date-fns turkish problem `", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Following \"Change Log\" link in docs is broken with anchor ref", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "parse returns invalid date for et locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Wrong `formatRelative` for the  `locale/es` package.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "\"Format string contains an unescaped latin alphabet character `v`\" using \"formatRelative\" and \"sk\" locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "nextDay/nextTuesday/nextMonday tests is failing Some of the tests are failing.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "getWeekOfYear change is breaking react-datepicker with no locale", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Change documentation to avoid loading *all* locales in generated bundles", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Incorrect results for formatDistance when crossing DST boundaries", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "nextDay/nextTuesday/nextMonday tests is failing Some of the tests are failing.", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Inconsistency between addMonths & differenceInMonths for February dates", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:date-fns", "query": "Scottish Gaelic locale issues Since we've started using `date-fns` for Scottish Gaelic dates on the BBC News website in production", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`bash-completions` package is actually `bash-completion`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "BUG: Panic when given --usage .", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "cross:just", "query": "`[arg(value=…)]` parameter ignores argument forwarded via dependency (regression in 1.54.0)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "just autocomplete with modules is now broken", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "What are `?` parameters? This may be a typo", "status": "found", "returned_count": 1, "exit_code": 0}
+{"set": "cross:just", "query": "`[arg]` pattern anchoring method is too issue-prone", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Expected behavior of `env('FOO') || 'DEFAULT_VALUE'`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Docs for working-directory attribute have incorrect syntax", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Rust 1.83 warnings With Rust/Cargo 1.83.0, installing `just` master produces this warning -", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Warning when compiling with Rust 1.80", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Wrong number of arguments error incorrectly says functions take zero arguments", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Documentation: Relative path issue with `justfile_directory()`", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "`unexport` is not backwards-compatible Was playing with the new `unexport` syntax for `vim-just` and found some weird-looking backwards-incompatible behavior:", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "1.27.0 broke completion when using alias", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Recipe listing has wrong indentation when nested modules are used", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Install curl command does not work with 1.23.0", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Justfile in this repository contains an invalid shebang", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "[docs] Links not working in just book", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Install script is no longer working", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "absolute_path is not relative to invocation directory", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "dotenv-load seems to default to false, documentation disagrees", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Typo in README? The experpt from [README](https://github.com/casey/just#environment-variables-1)", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "status_error and exit_status tests fail on Alpine Linux / musl", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Bad error message for cyclical variable declarations", "status": "none", "returned_count": 0, "exit_code": 0}
+{"set": "cross:just", "query": "Changelog mentions 2020 instead of 2021", "status": "found", "returned_count": 3, "exit_code": 0}
+{"set": "cross:just", "query": "crash when trying to access invalid sub-command", "status": "none", "returned_count": 0, "exit_code": 0}
