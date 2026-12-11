@@ -27,8 +27,10 @@ model configs; **[D]** design inference, not a measured fact.
 
 **Runtime: settled.** One sidecar (`webtile-scavenge`) loads the model once; the products stay cgo-free and keep their
 zero-inference defaults (owner decision, `CONTRACT.md` 3.1). On the M4 the pure-Go runtime is fast enough for both
-products' limits (query p95 10.8 ms; reranking 60 results 911 ms with the 48M model) [M]. The bar is a Raspberry Pi 5,
-which no one has measured.
+products' limits (query p95 10.8 ms; reranking 60 results 589 to 1,145 ms p95 depending on model and shape padding) [M].
+Apple's GPU could not be used: GoMLX's Metal backends reject the float64 index ops in both ONNX graphs (`CONTRACT.md`
+4.5). The Go tokenizer splits code whitespace differently from the training tokenizer, which must be fixed before any
+release (`CONTRACT.md` 4.3). The bar is a Raspberry Pi 5, which no one has measured.
 
 ## 2. What each product would ask of the model
 

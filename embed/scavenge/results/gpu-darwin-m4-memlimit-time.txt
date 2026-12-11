@@ -1,0 +1,38 @@
+== memlimit-1GiB.time.txt
+       24.54 real       193.98 user         3.33 sys
+          1348386816  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              102660  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+               62493  signals received
+               56367  voluntary context switches
+              453070  involuntary context switches
+       1644215256727  instructions retired
+        573698017222  cycles elapsed
+          1223329424  peak memory footprint
+== memlimit-600MiB.time.txt
+       25.99 real       203.72 user         6.40 sys
+          1357561856  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               99043  page reclaims
+                   2  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+              226478  signals received
+              199093  voluntary context switches
+              776579  involuntary context switches
+       1827774536880  instructions retired
+        648339287405  cycles elapsed
+          1225590392  peak memory footprint

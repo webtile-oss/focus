@@ -216,7 +216,13 @@ Considered and rejected for now:
 - XLA or ONNX Runtime backends: both need cgo or a shared library, which breaks the single static binary.
 
 hugot's own README says the Go backend is meant for small models and batches of about 32 inputs. Both candidates are
-small, and the sidecar caps calls at 64 texts; section 4 measures whether that is fast enough.
+small, and the sidecar caps calls at 64 texts; section 4 measures whether that is fast enough. The sidecar sets shape
+buckets explicitly (hugot's `GoMLXOptions` bucket fields, or GoMLX directly as in `gomlxbench/direct/`), because
+hugot's default for the Go backend is no buckets and an unbounded graph cache.
+
+All GoMLX modules (gomlx, compute, compute-onnx, onnx-gomlx, go-huggingface, and go-darwinml if ever used) are pinned
+and upgraded together as one set, to the versions the pinned gomlx release requires. They are not released in
+lockstep: upgrading go-darwinml alone to v0.1.19 broke the build of gomlx v0.28.39 (section 4.5).
 
 ## 4. Measured cost on CPU (pure Go)
 
@@ -266,8 +272,14 @@ The same 16 texts were encoded by the Go runtime and by onnxruntime 1.32.0 (toke
 mean-pooling `last_hidden_state` (this measures the runtime, not granite's own CLS pooling):
 
 - Go fp32 against onnxruntime fp32: cosine 1.000000 on all 8 queries; 0.9898 to 0.9995 on the 8 code texts (mean over
-  all 16: 0.9983). The drift appears only on code texts and grows with length; the cause is not established (a
-  tokenizer difference on code whitespace is the first suspect; lane M2 compares token ids).
+  all 16: 0.9983).
+- **Cause found: the Go tokenizer splits whitespace differently.** Lane M2 compared token ids
+  (`results/tokenizer-parity.json`). All 8 queries tokenize identically. All 8 code texts differ, at the first newline
+  followed by a tab: `go-huggingface/tokenizers/hftokenizer` (v0.4.40, the tokenizer hugot uses) emits one token (996)
+  for `"\n\t"`, while Hugging Face `tokenizers` 0.23.3 emits two (187, 186). The Go side is 1 to 15 tokens shorter per
+  text. granite's `tokenizer.json` uses the GPT-2 byte-level pre-tokenizer regex, whose `\s+(?!\S)` branch needs a
+  lookahead that Go's `regexp` package does not support; an approximation of that branch is the likely origin, not
+  verified in the library's source.
 - Go int8 against Go fp32: 0.9916 to 0.9978 (mean 0.9952).
 
 ### 4.4 What the measurements fix in this contract
@@ -280,20 +292,66 @@ mean-pooling `last_hidden_state` (this measures the runtime, not granite's own C
    memory at the end of the run (2.7 GB against 2.1 GB for granite). `onnx/model_int8.onnx` is not published until a
    runtime with an int8 fast path is measured faster than fp32.
 3. **Memory is bounded by the sidecar, not by the library.** Resident memory grew from about 250 MB after load to about
-   2 GB by the end of every granite run. hugot's Go session turns shape bucketing off and leaves the compiled-graph cache
-   unbounded (`backends/model_gomlx.go`, `getCacheAndBucketSizes`), so each new batch and sequence-length shape adds a
-   compiled graph; that is the likely cause, not yet proven. The sidecar therefore pads to fixed buckets (sequence 16,
-   32, 64, 128, 256, 512; batch 1 and 32) with a capped cache, and lane M2 measures the resulting memory. No RAM budget
-   is promised until that number exists.
+   2 GB by the end of every granite run. Fixed shape buckets alone did not fix it (section 4.5); a Go memory limit
+   lowered it to 1.3 GB. The sidecar therefore runs with fixed buckets and `GOMEMLIMIT`, and splits document batches
+   into micro-batches (section 4.5). No RAM budget is promised until the micro-batch measurement exists.
 4. **Exports must end in the pooled embedding.** The community ONNX export of `ettin-encoder-32m` exposes only the
    masked-language-model head (`logits`, 50,368 values per token). All ten runs with it were stopped by the memory guard
    at 6.0 to 8.6 GB. Section 2.1 rule 1 (one rank-2 `sentence_embedding` output) is therefore a hard requirement, and
    `webtile-scavenge` refuses an ONNX file whose outputs differ from the manifest.
-5. **One runtime produces every stored vector.** Because the Go runtime and onnxruntime differ by up to 0.01 in cosine
-   on code text, stored vectors (Focus symbols, Track cards) are always produced by the sidecar that encodes the queries,
-   never imported from a Python build.
-6. **Against the hardware bar.** On this M4 both G5 limits of `STUDY.md` hold: Track query p95 10.8 ms (limit 50 ms) and
-   reranking 60 results 911 ms p95 for granite and 589 ms for the 32M body (limit 1 s). The owner's bar is a Raspberry Pi
+5. **Training and serving must tokenize identically.** The model is trained with Hugging Face `tokenizers` and served
+   with the Go tokenizer; on code they disagree at every newline-plus-indent (4.3). Training would then see token
+   sequences the product never sends. Before any release, `webtile-scavenge` passes a token-id parity test against the
+   reference tokenizer on a fixed set of code and prose texts (all ids equal), and the fix lands in the Go tokenizer
+   (upstream in go-huggingface, or a pre-tokenizer in the sidecar that reproduces the reference split). Until then,
+   stored vectors (Focus symbols, Track cards) are produced only by the sidecar that also encodes the queries, never
+   imported from a Python build.
+6. **Against the hardware bar.** On this M4 the Track limit of `STUDY.md` G5 holds with room (query p95 10.8 ms, limit
+   50 ms). The Search limit (1 s) holds for 60 results with the 32M body (589 ms p95) and for granite without shape
+   buckets (911 ms), but not for granite with the coarse buckets of 4.5 (1,145 ms); a cap of 40 candidates, or finer
+   buckets, brings granite under it [A]. The owner's bar is a Raspberry Pi
    5, which has not been measured, so this is not a pass.
 
-GPU_RESULTS_PLACEHOLDER
+### 4.5 Apple GPU backends, shape buckets and memory limits (lane M2)
+
+Method: a second harness (`gomlxbench/direct/`) calls GoMLX directly (onnx-gomlx parse, model store, exec) instead of
+through hugot, so that a backend can be chosen. It pads every call to fixed buckets (sequence 16, 32, 64, 128, 256, 512;
+batch 1 and 32) and mean-pools on the host. Built with `CGO_ENABLED=1 GOEXPERIMENT=simd` (20.98 MB; it links the Metal
+and Foundation frameworks). Same workloads, 10 rounds after 2 warm-up rounds, fp32, `GOMAXPROCS` unset. Versions:
+gomlx v0.28.39, compute v0.1.33, go-darwinml v0.1.10 (the version gomlx v0.28.39 requires; `go-darwinml@latest`,
+v0.1.19, needs compute v0.1.41 and breaks the build of gomlx v0.28.39), MLX 0.32.5. Raw records:
+`results/gpu-darwin-m4.jsonl`, `results/gpu-darwin-m4-time.jsonl`, `results/parity-gpu.json`,
+`results/gpu-darwin-m4-memlimit.jsonl`.
+
+**Metal did not run.** Every `mps`, `mlx` and `mlx:dynamic` run failed while compiling the first graph, for both models,
+with `ConvertDType: dtype Float64 not supported in "mps" backend` (and the same for `mlx`), raised from onnx-gomlx's
+conversion of an ONNX `Range` node. The ONNX graphs build a float64 index range that Apple's GPU frameworks cannot
+hold. No Metal number exists; making it run would mean rewriting those nodes in the exported graph or a change in
+onnx-gomlx.
+
+**CPU with fixed buckets** (`go` backend, simd):
+
+| Model and setting | Query p50 / p95 | Error p50 / p95 | 32 symbols p50 | Rerank 60 p50 / p95 | RSS after load | RSS at end | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| granite-small-r2 | 9.7 / 9.9 ms | 8.3 / 15.0 ms | 534 ms | 1,107 / 1,145 ms | 219 MB | 1,772 MB | 1.73 GiB |
+| granite-small-r2, `GOMEMLIMIT=1GiB` | 9.6 / 10.0 ms | 8.2 / 15.8 ms | 577 ms | 1,222 / 1,436 ms | 217 MB | 1,286 MB | 1.26 GiB |
+| granite-small-r2, `GOMEMLIMIT=600MiB` | 9.7 / 10.0 ms | 8.1 / 15.9 ms | 639 ms | 1,338 / 1,416 ms | 218 MB | 1,295 MB | 1.26 GiB |
+| ettin-32m-body | 4.2 / 4.3 ms | 5.3 / 8.6 ms | 306 ms | 631 / 687 ms | 346 MB | 1,497 MB | 1.46 GiB |
+
+Parity of the bucketed Go vectors against onnxruntime: the same as hugot's (min 0.9898, mean 0.9983); padding to
+buckets changed no vector.
+
+What this shows:
+
+1. **Metal is not a path today**, so the macOS sidecar build stays `CGO_ENABLED=0`, the same as every other platform.
+   The GoMLX authors' own note that the Go backend is often faster than `mps` or `mlx` for small models on Apple Silicon
+   could not be checked.
+2. **Buckets are not what makes memory grow.** With only 12 possible shapes, memory still rose from 219 MB to 1.77 GB.
+   A Go memory limit cut the peak by 27%, to 1.26 GiB, even with a 600 MiB limit, at a cost of 0 to 20% in batch
+   latency. So about 1.2 GB is memory the program really holds, most likely the intermediate tensors of one batch of 32
+   texts at the 256-token bucket (for example, the attention scores alone are 32 × 12 heads × 256 × 256 × 4 bytes =
+   100 MB per layer, and granite has 12 layers) [A]. The lever is the document batch size, not the cache: the sidecar
+   splits document batches into micro-batches of 8 (to be measured), and its admission limit of 64 texts per call stays.
+3. **Padding to buckets costs Search latency.** Reranking 60 results took 1,107 ms with buckets against 863 ms without
+   (granite), because short snippets are padded up to the next bucket. Sequence buckets for the sidecar are therefore
+   finer at the short end (16, 24, 32, 48, 64, 96, 128, 192, 256, 512), measured before release.

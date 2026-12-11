@@ -1,0 +1,33 @@
+{
+  "builds": [
+    {
+      "name": "gomlxdirect",
+      "command": "cd /Users/salography/Documents/GitHub/worktrees/focus/scavenge/embed/scavenge/gomlxbench && CGO_ENABLED=1 GOEXPERIMENT=simd go build -trimpath -ldflags='-s -w' -o /Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/gomlxdirect ./direct",
+      "exit_code": 0,
+      "bytes": 20977666,
+      "otool_L": {
+        "exit_code": 0,
+        "lines": [
+          "/Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/gomlxdirect:",
+          "\t/usr/lib/libresolv.9.dylib (compatibility version 1.0.0, current version 1.0.0)",
+          "\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 4201.0.0)",
+          "\t/System/Library/Frameworks/Metal.framework/Versions/A/Metal (compatibility version 1.0.0, current version 370.64.2)",
+          "\t/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/MetalPerformanceShaders (compatibility version 1.0.0, current version 129.2.0)",
+          "\t/System/Library/Frameworks/MetalPerformanceShadersGraph.framework/Versions/A/MetalPerformanceShadersGraph (compatibility version 1.0.0, current version 1.0.0)",
+          "\t/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)",
+          "\t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 4201.0.0)",
+          "\t/System/Library/Frameworks/Security.framework/Versions/A/Security (compatibility version 1.0.0, current version 61901.60.40)",
+          "\t/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2000.67.0)",
+          "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
+        ]
+      }
+    },
+    {
+      "name": "gomlxbench-check",
+      "command": "cd /Users/salography/Documents/GitHub/worktrees/focus/scavenge/embed/scavenge/gomlxbench && CGO_ENABLED=0 GOEXPERIMENT=simd go build -trimpath -ldflags='-s -w' -o /Users/salography/.local/state/pi/tmp/scavenge/laneM2/out/gomlxbench-check .",
+      "exit_code": 0,
+      "bytes": 22841410
+    }
+  ],
+  "note": "the first gomlxdirect build after go get go-darwinml@latest failed (exit 1); see laneM2/out/errors.jsonl. Module pins: go-darwinml v0.1.10, compute v0.1.33."
+}
