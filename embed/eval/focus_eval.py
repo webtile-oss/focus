@@ -289,19 +289,81 @@ def rank_bm25(
 
 # --------------------------------------------------------------------------- dense / static encoders
 
+MAX_LENGTH_CAP = 8192
+
+
+def resolve_max_length(tokenizer: Any, model: Any, cap: int = MAX_LENGTH_CAP) -> int:
+    """Model's own maximum input length (tokenizer and config limits), capped at `cap`."""
+    cands = [cap]
+    mml = getattr(tokenizer, "model_max_length", None)
+    if isinstance(mml, int) and 0 < mml < 1_000_000:
+        cands.append(mml)
+    cfg = getattr(model, "config", None)
+    for c in (cfg, getattr(cfg, "text_config", None)):
+        mpe = getattr(c, "max_position_embeddings", None) if c is not None else None
+        if isinstance(mpe, int) and mpe > 0:
+            cands.append(mpe)
+    return min(cands)
+
+
+def token_budget_spans(
+    tokenizer: Any, texts: list[str], max_length: int, batch_size: int, token_budget: int | None
+) -> list[tuple[int, int]]:
+    """Split texts into [start, end) batches whose padded token count stays within token_budget.
+
+    Without a budget this is plain fixed-size batching (the previous behaviour). Callers should pass
+    length-sorted texts so that padding stays small. Lengths are taken in chunks with return_length
+    so token ids for a large corpus are never held in memory at once. A single text longer than the
+    budget still forms its own batch of one.
+    """
+    n = len(texts)
+    if not token_budget:
+        return [(i, min(i + batch_size, n)) for i in range(0, n, batch_size)]
+    lengths: list[int] = []
+    for i in range(0, n, 8192):
+        enc = tokenizer(
+            texts[i : i + 8192],
+            truncation=True,
+            max_length=max_length,
+            return_length=True,
+            return_attention_mask=False,
+        )
+        lengths.extend(int(x) for x in enc["length"])
+    spans: list[tuple[int, int]] = []
+    start = 0
+    while start < n:
+        end = start + 1
+        longest = lengths[start]
+        while end < n and end - start < batch_size:
+            cand = max(longest, lengths[end])
+            if cand * (end - start + 1) > token_budget:
+                break
+            longest = cand
+            end += 1
+        spans.append((start, end))
+        start = end
+    return spans
+
 
 class LocalStudentEncoder:
     """Plain transformers + safetensors student encoder (mean pooling + optional linear + L2 norm)."""
 
-    def __init__(self, model_dir: Path, device: str, max_length: int = 512, truncate_dim: int | None = None) -> None:
+    def __init__(
+        self,
+        model_dir: Path,
+        device: str,
+        max_length: int | None = 512,
+        truncate_dim: int | None = None,
+        token_budget: int | None = None,
+    ) -> None:
         import torch
         from safetensors.torch import load_file
         from transformers import AutoModel, AutoTokenizer
 
         self.device = torch.device(device)
         self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
-        self.max_length = max_length
         self.truncate_dim = truncate_dim
+        self.token_budget = token_budget
         meta_path = model_dir / "export_meta.json"
         self.meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
         self.tokenizer = AutoTokenizer.from_pretrained(str(model_dir), trust_remote_code=False, local_files_only=True)
@@ -313,6 +375,7 @@ class LocalStudentEncoder:
             local_files_only=True,
         ).to(self.device)
         self.model.eval()
+        self.max_length = max_length or resolve_max_length(self.tokenizer, self.model)
         self.pooling = self.meta.get("pooling", "mean")
         if self.pooling not in ("mean", "cls"):
             raise ValueError(f"{model_dir}: unsupported pooling {self.pooling!r}")
@@ -331,9 +394,10 @@ class LocalStudentEncoder:
 
         max_len = self.max_length
         outs: list[np.ndarray] = []
+        spans = token_budget_spans(self.tokenizer, texts, max_len, batch_size, self.token_budget)
         with torch.inference_mode():
-            for i in range(0, len(texts), batch_size):
-                batch = texts[i : i + batch_size]
+            for start, end in spans:
+                batch = texts[start:end]
                 enc = self.tokenizer(
                     batch,
                     padding=True,
@@ -421,14 +485,22 @@ def last_token_index(attention_mask: Any) -> Any:
 class HubDenseEncoder:
     """Explicit transformers encoder for pinned Hub baselines (bf16, use_kernels=False, no trust_remote_code)."""
 
-    def __init__(self, repo_id: str, device: str, revision: str | None = None, max_length: int = 512, offline: bool = False) -> None:
+    def __init__(
+        self,
+        repo_id: str,
+        device: str,
+        revision: str | None = None,
+        max_length: int | None = 512,
+        offline: bool = False,
+        token_budget: int | None = None,
+    ) -> None:
         import torch
         from transformers import AutoConfig, AutoModel, AutoTokenizer
 
         self.repo_id = repo_id
         self.device = torch.device(device)
         self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
-        self.max_length = max_length
+        self.token_budget = token_budget
         rev = revision or common.locked_sha("models", repo_id)
         snap = str(common.local_model_snapshot(repo_id, revision=rev, offline=offline))
         self.force_eos = repo_id.startswith("codefuse-ai/F2LLM-v2-")
@@ -484,6 +556,7 @@ class HubDenseEncoder:
         else:
             raise ValueError(f"unsupported Hub dense model: {repo_id}")
         self.model.eval()
+        self.max_length = max_length or resolve_max_length(self.tokenizer, self.model)
 
     def _format_texts(self, texts: list[str], is_query: bool, titles: list[str] | None = None) -> list[str]:
         if self.repo_id == "google/embeddinggemma-2":
@@ -506,9 +579,10 @@ class HubDenseEncoder:
         formatted = self._format_texts(texts, is_query=is_query, titles=titles)
         max_len = self.max_length
         outs: list[np.ndarray] = []
+        spans = token_budget_spans(self.tokenizer, formatted, max_len, batch_size, self.token_budget)
         with torch.inference_mode():
-            for i in range(0, len(formatted), batch_size):
-                batch = formatted[i : i + batch_size]
+            for start, end in spans:
+                batch = formatted[start:end]
                 enc = self.tokenizer(
                     batch,
                     padding=True,

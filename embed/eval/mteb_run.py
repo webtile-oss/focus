@@ -91,7 +91,7 @@ def _build_mteb_wrapper(encoder: Any, name: str, revision: str, batch_size: int)
                 memory_usage_mb=None,
                 embed_dim=None,
                 license="mit",
-                max_tokens=512,
+                max_tokens=int(getattr(encoder, "max_length", None) or 512),
                 reference=None,
                 similarity_fn_name=ScoringFunction.COSINE,
                 framework=["PyTorch"],
@@ -133,7 +133,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--local-model", type=Path, help="Path to local exported student or static directory")
     parser.add_argument("--model-kind", choices=["auto", "student", "static", "hf"], default="auto")
     parser.add_argument("--truncate-dim", type=int, default=None, help="Optional MRL dimension truncation")
-    parser.add_argument("--max-length", type=int, default=512)
+    parser.add_argument(
+        "--max-length",
+        type=int,
+        default=0,
+        help="input token limit; 0 (default) = the model's own maximum, capped at 8192 (AUDIT-RUN3 finding A2)",
+    )
+    parser.add_argument(
+        "--token-budget",
+        type=int,
+        default=32768,
+        help="max padded tokens per encode batch (0 = fixed --batch-size batches)",
+    )
     parser.add_argument("--revision", help="override the revision (default: SHA from models.lock.json)")
     parser.add_argument("--tasks", nargs="*", help="optional subset of task names (default: all 12)")
     parser.add_argument("--device", default="cpu", help="device for dense models (default: cpu)")
@@ -181,8 +192,9 @@ def main() -> None:
             enc = LocalStudentEncoder(
                 args.local_model,
                 device=args.device,
-                max_length=args.max_length,
+                max_length=args.max_length or None,
                 truncate_dim=args.truncate_dim,
+                token_budget=args.token_budget or None,
             )
         mteb_name = f"local/{args.model}" if "/" not in args.model else args.model
         model: Any = _build_mteb_wrapper(enc, name=mteb_name, revision=used_revision, batch_size=args.batch_size)
@@ -201,8 +213,9 @@ def main() -> None:
             args.model,
             device=args.device,
             revision=used_revision,
-            max_length=args.max_length,
+            max_length=args.max_length or None,
             offline=args.offline,
+            token_budget=args.token_budget or None,
         )
         model = _build_mteb_wrapper(enc, name=args.model, revision=used_revision, batch_size=args.batch_size)
     else:
@@ -242,6 +255,9 @@ def main() -> None:
         "model": args.model,
         "local_model": str(args.local_model) if args.local_model else None,
         "truncate_dim": args.truncate_dim,
+        "max_length_arg": args.max_length,
+        "max_tokens_used": getattr(getattr(model, "mteb_model_meta", None), "max_tokens", None),
+        "token_budget": args.token_budget,
         "revision": used_revision,
         "device": args.device,
         "n_tasks": len(per_task),

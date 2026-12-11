@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "created": "2026-12-11",
+  "task": "T2 (Joxo 461a08ab)",
+  "source": "MTEB(Code, v1) metadata via mteb 2.28.2 (embed/.venv-ml); split lists and row counts from datasets-server (huggingface.co), 2026-12-11",
+  "note": "No train data downloaded or used for training. E-1 (owner) is still open, so nothing here is approved for training.",
+  "tasks": [
+    {"task": "AppsRetrieval", "dataset": "CoIR-Retrieval/apps", "eval_split": "test", "train_split": {"rows": 5000}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream APPS licence before E-1", "share_alike": false},
+    {"task": "CodeFeedbackMT", "dataset": "CoIR-Retrieval/codefeedback-mt", "eval_split": "test", "train_split": {"rows": 53106}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream CodeFeedback licence", "share_alike": false},
+    {"task": "CodeFeedbackST", "dataset": "CoIR-Retrieval/codefeedback-st", "eval_split": "test", "train_split": {"rows": 125220}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream CodeFeedback licence", "share_alike": false},
+    {"task": "CodeSearchNetCCRetrieval", "dataset": "mteb/CodeSearchNetCCRetrieval", "eval_split": "test", "train_split": null, "licence_card": "mit", "licence_flag": "no train split in this dataset; not usable for training", "share_alike": false},
+    {"task": "CodeSearchNetRetrieval", "dataset": "mteb/CodeSearchNetRetrieval", "eval_split": "test", "train_split": null, "licence_card": "mit", "licence_flag": "no train split in this dataset; not usable for training", "share_alike": false},
+    {"task": "CodeTransOceanContest", "dataset": "CoIR-Retrieval/codetrans-contest", "eval_split": "test", "train_split": {"rows": 561}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream CodeTrans licence", "share_alike": false},
+    {"task": "CodeTransOceanDL", "dataset": "CoIR-Retrieval/codetrans-dl", "eval_split": "test", "train_split": {"rows": 564}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream CodeTrans licence", "share_alike": false},
+    {"task": "CosQA", "dataset": "CoIR-Retrieval/cosqa", "eval_split": "test", "train_split": {"rows": 19604}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream CoSQA licence. CosQA is a canary task (PLAN-RUN3 section 4.5): its train split is excluded from training even if E-1 is approved", "share_alike": false, "canary_excluded": true},
+    {"task": "COIRCodeSearchNetRetrieval", "dataset": "mteb/COIRCodeSearchNetRetrieval", "eval_split": "test", "train_split": null, "licence_card": "none stated", "licence_flag": "no train split in this dataset; not usable for training", "share_alike": false},
+    {"task": "StackOverflowQA", "dataset": "mteb/StackOverflowQA", "eval_split": "test", "train_split": null, "licence_card": "mit", "licence_flag": "test only; share-alike content (CC-BY-SA) may be in the corpus: E-5b owner decision if ever used", "share_alike": true},
+    {"task": "SyntheticText2SQL", "dataset": "CoIR-Retrieval/synthetic-text2sql", "eval_split": "test", "train_split": {"rows": 100000}, "licence_card": "none stated", "licence_flag": "unknown: verify upstream synthetic text-to-SQL licence. Known near-duplicate SQL answers (PLAN-RUN3 section 1): dedupe before use", "share_alike": false},
+    {"task": "CodeEditSearchRetrieval", "dataset": "mteb/CodeEditSearchRetrieval", "eval_split": "train", "train_split": {"rows": "12 configs x 1000 rows each (c++, c, go, ... per datasets-server)"}, "licence_card": "unknown", "licence_flag": "NOTE: the MTEB evaluation split itself is named 'train'. PLAN-RUN3 section 4.2 says CodeEditSearch has no train split and that its test corpus comes from CommitPackFT. That is not what the dataset shows: verify before any use. Owner decision (E-1).", "share_alike": false}
+  ],
+  "plan_corrections": [
+    "PLAN-RUN3 section 4.2 says CodeEditSearch has no train split; the hub dataset has one. Needs checking against the MTEB evaluation spec before T3.",
+    "Most CoIR datasets have no licence on their card; PLAN-RUN3 E-1 default assumes licence-checked train data, which this inventory cannot yet confirm."
+  ],
+  "owner_decisions_needed": ["E-1", "E-5b (only if StackOverflow-derived data is needed)"]
+}
