@@ -1,0 +1,132 @@
+name: CI
+
+# embed/ holds the Webtile Scavenge research tree (Python), which this module
+# does not build. A push or pull request that changes only embed/ skips CI.
+# A change to any Go file still runs CI: paths-ignore never hides a change
+# that also touches files outside embed/.
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "embed/**"
+  pull_request:
+    paths-ignore:
+      - "embed/**"
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format check
+        run: make fmt-check
+      - name: Tidy check
+        run: make tidy-check
+      - name: Vet
+        run: make vet
+      - name: Lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.14.0
+      - name: Test with race detector
+        run: make test-race
+
+  stress:
+    name: stress
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Stress test with race detector
+        run: make test-stress
+
+  cross-vet:
+    name: cross-vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet for Windows, macOS arm64 and Linux arm64
+        run: make vet-cross
+
+  build:
+    name: build (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    env:
+      CGO_ENABLED: "0"
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build release-equivalent binary
+        run: >-
+          go build -trimpath -ldflags "-s -w"
+          -o "$RUNNER_TEMP/webtile-focus" ./cmd/webtile-focus
+
+  install:
+    name: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The offline installer suite serves its fixtures with the stdlib
+      # python3 http.server. ubuntu-latest ships python3; CI installs no
+      # Python packages.
+      - name: Installer tests
+        run: make check-install
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Scan
+        run: govulncheck ./...
+
+  licenses:
+    name: licenses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check licenses
+        run: make check-licenses
