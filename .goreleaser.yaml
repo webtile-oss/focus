@@ -64,7 +64,7 @@ nfpms:
     package_name: webtile-focus
     file_name_template: >-
       {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
-    maintainer: "Salman <hello@webtile.sh>"
+    maintainer: "Webtile Studios <hello@webtile.sh>"
     homepage: https://webtile.sh/focus/
     license: MIT
     description: Single-binary LSP code intelligence and native MCP server.
