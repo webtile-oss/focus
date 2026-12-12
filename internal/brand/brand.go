@@ -22,6 +22,8 @@ const (
 	BinaryName = "webtile-focus"
 	// Repo is the GitHub owner/name repository that publishes releases of the binary.
 	Repo = "webtile-oss/focus"
+	// DefaultPort is the default loopback TCP port for the shared local daemon.
+	DefaultPort = 4243
 	// HomebrewTap is the shared Homebrew tap repository under the Webtile organization.
 	HomebrewTap = "webtile-oss/tap"
 	// ScoopBucketName is the shared Windows Scoop bucket name.
@@ -48,30 +50,58 @@ type Product struct {
 	Repo string
 	// SiteURL is the product documentation URL.
 	SiteURL string
+	// DefaultPort is the default loopback TCP port of the product's shared local daemon.
+	DefaultPort int
 	// Summary is a concise one-line description of the product.
 	Summary string
 }
 
-// ProductFocus is the standalone product implemented by this repository.
-var ProductFocus = Product{
-	ID:      "focus",
-	Name:    "Focus",
-	Title:   "Webtile Focus",
-	Binary:  BinaryName,
-	Repo:    Repo,
-	SiteURL: SiteURL,
-	Summary: Tagline,
+// ProductScrape describes Webtile Scrape in the unified Webtile catalog.
+var ProductScrape = Product{
+	ID:          "scrape",
+	Name:        "Scrape",
+	Title:       "Webtile Scrape",
+	Binary:      "webtile-scrape",
+	Repo:        "webtile-oss/scrape",
+	SiteURL:     "https://webtile.sh/scrape/",
+	DefaultPort: 4242,
+	Summary:     "Single-binary web scraper and native MCP server.",
 }
 
-// ProductScrape describes the sibling Webtile Scrape product in the unified Webtile catalog.
-var ProductScrape = Product{
-	ID:      "scrape",
-	Name:    "Scrape",
-	Title:   "Webtile Scrape",
-	Binary:  "webtile-scrape",
-	Repo:    "webtile-oss/scrape",
-	SiteURL: "https://webtile.sh/scrape/",
-	Summary: "Single-binary web scraper and native MCP server.",
+// ProductFocus is the standalone product implemented by this repository.
+var ProductFocus = Product{
+	ID:          "focus",
+	Name:        "Focus",
+	Title:       "Webtile Focus",
+	Binary:      BinaryName,
+	Repo:        Repo,
+	SiteURL:     SiteURL,
+	DefaultPort: DefaultPort,
+	Summary:     Tagline,
+}
+
+// ProductSearch describes Webtile Search in the unified Webtile catalog.
+var ProductSearch = Product{
+	ID:          "search",
+	Name:        "Search",
+	Title:       "Webtile Search",
+	Binary:      "webtile-search",
+	Repo:        "webtile-oss/search",
+	SiteURL:     "https://webtile.sh/search/",
+	DefaultPort: 4244,
+	Summary:     "Single-binary web and vertical search engine and native MCP server.",
+}
+
+// ProductTrack describes Webtile Track in the unified Webtile catalog.
+var ProductTrack = Product{
+	ID:          "track",
+	Name:        "Track",
+	Title:       "Webtile Track",
+	Binary:      "webtile-track",
+	Repo:        "webtile-oss/track",
+	SiteURL:     "https://webtile.sh/track/",
+	DefaultPort: 4245,
+	Summary:     "Single-binary codebase bug-pattern memory and native MCP server.",
 }
 
 // Products returns a fresh copy of the shipping product implemented in this binary.
@@ -79,9 +109,9 @@ func Products() []Product {
 	return []Product{ProductFocus}
 }
 
-// Catalog returns a fresh copy of the known Webtile product catalog used by unified install guidance.
+// Catalog returns a fresh copy of the full Webtile product catalog used by unified install guidance, in installer order.
 func Catalog() []Product {
-	return []Product{ProductScrape, ProductFocus}
+	return []Product{ProductScrape, ProductFocus, ProductSearch, ProductTrack}
 }
 
 // MCPServerName returns the canonical MCP server implementation name and harness registration key ("webtile-focus").
