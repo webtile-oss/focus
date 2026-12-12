@@ -1,0 +1,120 @@
+version: 2
+
+project_name: webtile-focus
+
+before:
+  hooks:
+    # Save the license texts of every dependency into licenses/, which git
+    # ignores, so each archive carries them. The go-licenses version is the
+    # one `make check-licenses` pins. --force replaces a licenses/ directory
+    # left by an earlier local run; release CI starts from a clean checkout.
+    - >-
+      go run github.com/google/go-licenses@v1.6.0 save ./cmd/webtile-focus
+      --save_path=licenses --force
+
+builds:
+  - id: webtile-focus
+    main: ./cmd/webtile-focus
+    binary: webtile-focus
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/webtile-oss/focus/internal/version.Version={{.Version}}
+      - -X github.com/webtile-oss/focus/internal/version.Commit={{.Commit}}
+      - -X github.com/webtile-oss/focus/internal/version.Date={{.Date}}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+archives:
+  - id: webtile-focus
+    ids:
+      - webtile-focus
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - README.md
+      - licenses/**
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+nfpms:
+  - id: webtile-focus
+    ids:
+      - webtile-focus
+    package_name: webtile-focus
+    file_name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    maintainer: "Salman <hello@webtile.sh>"
+    homepage: https://webtile.sh/focus/
+    license: MIT
+    description: Single-binary LSP code intelligence and native MCP server.
+    bindir: /usr/bin
+    contents:
+      - src: ./LICENSE
+        dst: /usr/share/doc/webtile-focus/LICENSE
+      - src: ./licenses
+        dst: /usr/share/doc/webtile-focus/licenses
+        type: tree
+    formats:
+      - deb
+      - rpm
+      - apk
+
+homebrew_casks:
+  - name: webtile-focus
+    repository:
+      owner: webtile-oss
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://webtile.sh/focus/
+    description: Single-binary LSP code intelligence and native MCP server.
+    license: MIT
+    binaries:
+      - webtile-focus
+    # Binaries are not Apple-signed; clear the quarantine flag on install.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr",
+                args: ["-dr", "com.apple.quarantine",
+                       "{{ .StagedPath }}/webtile-focus"]
+          end
+
+scoops:
+  - name: webtile-focus
+    repository:
+      owner: webtile-oss
+      name: scoop-bucket
+      token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
+    homepage: https://webtile.sh/focus/
+    description: Single-binary LSP code intelligence and native MCP server.
+    license: MIT
+
+changelog:
+  sort: asc
+
+release:
+  github:
+    owner: webtile-oss
+    name: focus

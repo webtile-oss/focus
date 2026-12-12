@@ -1,6 +1,8 @@
 # Build outputs
 bin/
 dist/
+# Third-party license texts saved by the GoReleaser before-hook
+/licenses/
 *.exe
 *.test
 *.out
