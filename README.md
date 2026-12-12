@@ -123,7 +123,7 @@ Every MCP capability is also available from the terminal and agent hooks:
 
 ```sh
 webtile-focus mcp                                            # stdio MCP server (joins or starts local daemon)
-webtile-focus serve                                          # run shared daemon on 127.0.0.1:4243 + Unix socket
+webtile-focus serve                                          # run shared daemon on 127.0.0.1:4243 (+ Unix socket on Unix)
 webtile-focus diagnostics                                    # check edit-introduced compiler/type errors
 webtile-focus definition --file main.go --line 42 --symbol ServeHTTP
 webtile-focus references --file main.go --line 42 --symbol ServeHTTP
@@ -157,7 +157,7 @@ Project-local executables (`node_modules/.bin/tsgo`, `node_modules/.bin/typescri
 ```text
 agent, hook, or CLI
   ├─ stdio MCP: webtile-focus mcp ──┐   starts or joins the shared local daemon
-  ├─ hook / CLI subcommands ────────┤   0600 Unix socket / Windows named pipe
+  ├─ hook / CLI subcommands ────────┤   0600 Unix socket; Windows uses TCP
   └─ HTTP 127.0.0.1:4243 (/mcp,/v1) ┘
                                     ▼
   engine        per-workspace server pool (15 m idle eviction, 64 open-doc LRU),

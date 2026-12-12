@@ -33,7 +33,7 @@ This document describes the architecture, protocol contracts, settling strategy,
 │  • Harness hooks (`webtile-focus hook` / `webtile-focus diagnostics`)      │
 │  • Terminal user (`webtile-focus definition|references|hover|symbols|...`) │
 └───────────────────┬────────────────────────────────────┬───────────────────┘
-                    │ 0600 Unix socket / Windows pipe    │ HTTP 127.0.0.1:4243
+                    │ 0600 Unix socket; Windows: TCP     │ HTTP 127.0.0.1:4243
                     │ (auto-started local daemon)        │
                     ▼                                    ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -44,7 +44,7 @@ This document describes the architecture, protocol contracts, settling strategy,
 │  │ • diagnostics                │   │ • POST /v1/diagnostics            │  │
 │  │ • definition                 │   │ • POST /v1/definition, /references│  │
 │  │ • references                 │   │ • POST /v1/hover, /symbols        │  │
-│  │ • hover                      │   │ • GET  /v1/status, /health        │  │
+│  │ • hover                      │   │ • POST /v1/status, GET /healthz   │  │
 │  │ • symbols                    │   └─────────────────┬─────────────────┘  │
 │  │ • workspace_status           │                     │                    │
 │  └──────────────┬───────────────┘                     │                    │
@@ -73,7 +73,7 @@ This document describes the architecture, protocol contracts, settling strategy,
 
 ### Daemon Lifecycle and Resource Bounds
 
-- **Shared per-user daemon:** Both `webtile-focus mcp` and CLI subcommands connect to the local daemon over a user-private Unix domain socket (`0600`, under `$XDG_RUNTIME_DIR/webtile/focus` or cache dir) or a user-scoped Windows named pipe. If no daemon is running, the caller auto-starts one once under a lockfile; `--standalone` bypasses the daemon when isolated in-process execution is needed.
+- **Shared per-user daemon:** On Unix, both `webtile-focus mcp` and CLI subcommands connect to the local daemon over a user-private Unix domain socket (`0600`, inside a `0700` directory: `$XDG_RUNTIME_DIR/webtile/focus/daemon.sock` when `XDG_RUNTIME_DIR` is an absolute path, otherwise `<userCacheDir>/webtile/focus/run/daemon.sock`). Windows has no Unix socket and no named pipe; it connects to the loopback TCP listener `127.0.0.1:4243`. If no daemon is running, the caller auto-starts one once under a lockfile: on Unix the auto-started daemon runs with `--listen off` and serves only the socket, and on Windows it serves `127.0.0.1:4243`. `--standalone` bypasses the daemon when isolated in-process execution is needed.
 - **Idle eviction with transparent wake:** Individual language servers shut down after `15m` without requests (`DefaultIdleEvict`, configurable via `WEBTILE_FOCUS_IDLE_EVICT`, `0` disables). On the next request for that workspace, Focus restarts the server and replays open-document state from disk. The daemon itself exits after `30m` without traffic (`DefaultDaemonIdleTimeout`, `WEBTILE_FOCUS_DAEMON_IDLE`).
 - **Bounded open documents:** Each language server tracks at most `64` open documents (`DefaultMaxOpenDocs`, `WEBTILE_FOCUS_MAX_OPEN_DOCS`), closing the least-recently-used document via `textDocument/didClose` when the cap is reached so memory does not grow without bound across long sessions.
 - **External disk-drift synchronization:** Before every diagnostics or navigation call, Focus stats each relevant open document (`mtime` and size, with content check when needed). If disk changed outside LSP (shell commands, `git`, formatters, code generators), Focus sends a versioned full-text `textDocument/didChange` (or `didClose` if deleted) before querying so open buffers never shadow disk.
@@ -95,7 +95,7 @@ Core packages under `internal/`:
 | `internal/delta` | Exact LCS line mapper (with Patience/hash-bucket fallback for large files) and two-pass diagnostic diffing across all severities. |
 | `internal/snapshot` | Read-only workspace snapshots using a temporary private `GIT_INDEX_FILE` in Git repos, with a bounded stat+SHA-256 directory walk fallback. |
 | `internal/symsearch` | Immutable identifier-splitting BM25 workspace symbol index with a pluggable `Scorer` interface and Reciprocal Rank Fusion (`SearchHybrid`). |
-| `internal/daemon` | Shared local daemon lifecycle, private socket/named pipe creation, lockfile coordination, and transparent auto-start. |
+| `internal/daemon` | Shared local daemon lifecycle, private Unix socket creation, lockfile coordination, and transparent auto-start. |
 | `internal/mcpserver` | Native MCP server (`webtile-focus`, stdio and Streamable HTTP) built on `github.com/modelcontextprotocol/go-sdk`, strict closed JSON schemas, and in-flight tracking. |
 | `internal/agentskill` | Embedded `SKILL.md` installed and removed cleanly by `webtile-focus setup` / `setup --undo`. |
 | `internal/version` | Build version, commit, and timestamp metadata. |
@@ -209,7 +209,7 @@ Focus enforces a strict server-discovery order (`lsp.ResolveBinary`) and trust b
 2. **Tool-private managed cache:** Optional binaries placed under `<userCacheDir>/webtile/focus/bin` never mutate global toolchains.
 3. **System `PATH` binaries:** User-installed servers already on `PATH` (`gopls`, `tsgo`, `typescript-language-server`, `basedpyright-langserver`, `pyright-langserver`, `rust-analyzer`, `clangd`) run without requiring repository trust.
 4. **Environment scrubbing (`lsp.CleanChildEnv`):** All `WEBTILE_*` environment variables (`brand.ScrubEnvPrefix()`) are stripped case-insensitively before launching any child language server process.
-5. **Loopback-only transport:** The daemon binds `127.0.0.1:4243` and a `0600` Unix domain socket (or user-scoped Windows named pipe). Non-loopback bindings require explicit bearer authentication (`UNAUTHORIZED` on missing/invalid token).
+5. **Loopback-only transport:** `webtile-focus serve` binds `127.0.0.1:4243` and, on Unix, a `0600` Unix domain socket. The auto-started daemon binds only the socket on Unix and only `127.0.0.1:4243` on Windows. Non-loopback bindings require explicit bearer authentication (`UNAUTHORIZED` on missing/invalid token).
 
 ---
 
