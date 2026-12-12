@@ -94,7 +94,7 @@ PowerShell (`webtile-install.ps1`) accepts `-List`, `-Products`, `-All`, `-Unins
 
 ## 3. Product Catalog Schema
 
-The unified installers are driven by a single declarative catalog block at the top of each script, matching [`catalog.json`](../catalog.json) and `brand.Catalog()` in `internal/brand/brand.go`, in installer order:
+The unified installers are driven by a single declarative catalog block at the top of each script, matching the canonical [`catalog.json`](https://github.com/webtile-oss/track/blob/main/catalog.json) in `webtile-oss/track` and `brand.Catalog()` in `internal/brand/brand.go`, in installer order:
 
 In [`scripts/webtile-install.sh`](../scripts/webtile-install.sh):
 
@@ -145,7 +145,7 @@ $WebtileCatalog = @(
 
 Adding a fifth Webtile tool (for example `webtile-foo`) requires:
 
-1. **One catalog row** in `catalog.json` and in the canonical `webtile-oss/track` copies of `scripts/webtile-install.sh` and `scripts/webtile-install.ps1`, then the byte-identical copies in every product repository, plus one `Product` value in `internal/brand/brand.go` (`brand.Catalog()`):
+1. **One catalog row** in `catalog.json` in `webtile-oss/track` and in the canonical `webtile-oss/track` copies of `scripts/webtile-install.sh` and `scripts/webtile-install.ps1`, then the byte-identical copies in every product repository, plus one `Product` value in `internal/brand/brand.go` (`brand.Catalog()`):
    - `id`: short lowercase identifier (`foo`)
    - `binary`: executable name (`webtile-foo`)
    - `repo`: GitHub release repository (`webtile-oss/foo`)
