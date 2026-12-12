@@ -46,14 +46,6 @@ GO_FIXTURE_MAIN = (
     'func greet(name string) string {\n\treturn "hello, " + name\n}\n'
 )
 
-RUST_FIXTURE_MANIFEST = (
-    '[package]\nname = "fx"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
-)
-RUST_FIXTURE_MAIN = (
-    'fn main() {\n    println!("hello, {}", greet("world"));\n}\n\n'
-    'fn greet(name: &str) -> String {\n    format!("hello, {name}")\n}\n'
-)
-
 # A Unix socket path is limited to 108 bytes on Linux.
 SOCKET_PATH_LIMIT = 108
 STOP_TIMEOUT_S = 20.0
@@ -426,8 +418,6 @@ def main() -> None:
 
     go_ws = work / "fixtures" / "go"
     write_fixture(go_ws, {"go.mod": GO_FIXTURE_MOD, "main.go": GO_FIXTURE_MAIN})
-    rs_ws = work / "fixtures" / "rust"
-    write_fixture(rs_ws, {"Cargo.toml": RUST_FIXTURE_MANIFEST, "src/main.rs": RUST_FIXTURE_MAIN})
 
     size = os.path.getsize(exe)
     f2: dict[str, Any] = {}
