@@ -503,14 +503,12 @@ def main() -> None:
             },
         }
     finally:
-        descendants = child_pids(daemon.pid)
-        f2["stopped_daemon_exit_code"] = stop_popen(daemon)
-        f2["stopped_children"] = []
-        for pid in descendants:
-            name = command_name(pid)
+        children_at_stop = [(pid, command_name(pid)) for pid in child_pids(daemon.pid)]
+        f2["daemon_exit_code"] = stop_popen(daemon)
+        f2["children_at_stop"] = [name for _, name in children_at_stop]
+        for pid, name in children_at_stop:
             if not stop_pid(pid):
                 die(f"child pid {pid} ({name}) did not stop")
-            f2["stopped_children"].append(name)
 
     cold = run_cold_mcp(exe, env, sock_path, stderr_log, args.cold_mcp_runs)
     results["F3_mcp_initialize"]["default_cold_auto_start"] = {
