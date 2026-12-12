@@ -8,9 +8,9 @@ Pre-release: version 0.1.0 is not published yet. Until it is, build from source 
 
 ## Install
 
-All Webtile products share one unified installer.
+All Webtile products share one unified installer. Its interactive menu offers `scrape`, `focus`, `search`, and `track`.
 
-macOS and Linux (interactive menu lets you pick `focus`, `scrape`, or `all`):
+macOS and Linux:
 
 ```sh
 curl -fsSL https://webtile.sh/install | sh
@@ -22,19 +22,17 @@ Windows, in PowerShell 5.1 or 7:
 irm https://webtile.sh/install.ps1 | iex
 ```
 
-Non-interactive install (for coding agents and scripts):
+Scripts and coding agents have no terminal to answer the menu. Without a terminal the bare commands install nothing and print the catalog, so name the product instead:
 
 ```sh
-curl -fsSL https://webtile.sh/install | sh -s -- --list
 curl -fsSL https://webtile.sh/install | sh -s -- --products focus --yes
-curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,focus --yes
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -List
 & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products focus -Yes
-& ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products scrape,focus -Yes
 ```
+
+The full flag reference is in [`docs/UNIFIED_INSTALL.md`](docs/UNIFIED_INSTALL.md).
 
 Standalone installer for `webtile-focus` only:
 

@@ -91,8 +91,8 @@ cleanup() {
     "$WORK/bin_u_focus/webtile-scrape" \
     "$WORK/bin_u_both/webtile-focus" \
     "$WORK/bin_u_both/webtile-scrape" \
-    "$WORK/bin_u_all/webtile-focus" \
-    "$WORK/bin_u_all/webtile-scrape" \
+    "$WORK/bin_u_flat/webtile-focus" \
+    "$WORK/bin_u_flat/webtile-scrape" \
     "$WORK/bin_u_setup/webtile-focus" \
     "$WORK/bin_u_setup/webtile-scrape" \
     "$WORK/bin_u_ver/webtile-focus" \
@@ -147,7 +147,8 @@ cleanup() {
     "$WORK/bin_u_list" \
     "$WORK/bin_u_focus" \
     "$WORK/bin_u_both" \
-    "$WORK/bin_u_all" \
+    "$WORK/bin_u_flat" \
+    "$WORK/bin_u_search" \
     "$WORK/bin_u_setup" \
     "$WORK/bin_u_ver" \
     "$WORK/bin_u_invalid" \
@@ -513,13 +514,13 @@ env NO_SETUP=0 VERSION="$VER" BASE_URL="$BASE/multi" INSTALL_DIR="$WORK/bin_u_bo
 [ "$("$WORK/bin_u_both/webtile-focus" version)" = "webtile-focus $VER" ] || fail "case 13 focus version mismatch"
 [ ! -s "$SETUP_CALLS" ] || fail "case 13 ran setup despite --no-setup"
 
-# Case 14: --products all --no-setup (flat <BASE_URL>/... layout).
+# Case 14: --products scrape,focus --no-setup (flat <BASE_URL>/... layout). The flat layout holds no search or track release.
 : > "$SETUP_CALLS"
-env NO_SETUP=0 VERSION="$VER" BASE_URL="$BASE/flat" INSTALL_DIR="$WORK/bin_u_all" \
-  sh "$UNIFIED_SCRIPT" --products all --no-setup > "$WORK/out.log" 2>&1 \
-  || fail "case 14 (--products all --no-setup flat) failed: $(cat "$WORK/out.log")"
-[ -x "$WORK/bin_u_all/webtile-scrape" ] || fail "case 14 webtile-scrape missing"
-[ -x "$WORK/bin_u_all/webtile-focus" ] || fail "case 14 webtile-focus missing"
+env NO_SETUP=0 VERSION="$VER" BASE_URL="$BASE/flat" INSTALL_DIR="$WORK/bin_u_flat" \
+  sh "$UNIFIED_SCRIPT" --products scrape,focus --no-setup > "$WORK/out.log" 2>&1 \
+  || fail "case 14 (--products scrape,focus --no-setup flat) failed: $(cat "$WORK/out.log")"
+[ -x "$WORK/bin_u_flat/webtile-scrape" ] || fail "case 14 webtile-scrape missing"
+[ -x "$WORK/bin_u_flat/webtile-focus" ] || fail "case 14 webtile-focus missing"
 [ ! -s "$SETUP_CALLS" ] || fail "case 14 ran setup despite --no-setup"
 
 # Case 15: --products scrape,focus with --add-to-path and setup forwarding (PATH updated once, both setups invoked).
@@ -531,9 +532,9 @@ env NO_SETUP=0 VERSION="$VER" BASE_URL="$BASE/multi" INSTALL_DIR="$WORK/bin_u_se
   || fail "case 15 (multi setup + single PATH update) failed: $(cat "$WORK/out.log")"
 [ "$(grep -cFx -- "$UNIFIED_PATH_LINE" "$WORK/home_u_setup/$BASH_PROFILE_NAME")" = 1 ] \
   || fail "case 15 PATH line not written exactly once: $(cat "$WORK/home_u_setup/$BASH_PROFILE_NAME")"
-grep -qFx 'webtile-scrape setup [--yes] [--harness] [claude]' "$SETUP_CALLS" \
+grep -qFx 'webtile-scrape setup [--yes] [--harness] [claude] [--update-check=off]' "$SETUP_CALLS" \
   || fail "case 15 scrape setup call missing: $(cat "$SETUP_CALLS")"
-grep -qFx 'webtile-focus setup [--yes] [--harness] [claude]' "$SETUP_CALLS" \
+grep -qFx 'webtile-focus setup [--yes] [--harness] [claude] [--update-check=off]' "$SETUP_CALLS" \
   || fail "case 15 focus setup call missing: $(cat "$SETUP_CALLS")"
 
 # Case 16: per-product VERSION_FOCUS and VERSION_SCRAPE overrides.
@@ -558,7 +559,7 @@ env NO_SETUP=1 VERSION="$VER" BASE_URL="$BASE/multi" INSTALL_DIR="$WORK/bin_u_no
   sh "$UNIFIED_SCRIPT" > "$WORK/out.log" 2>&1 \
   || fail "case 18 non-interactive guidance did not exit cleanly: $(cat "$WORK/out.log")"
 grep -qF 'Available Webtile products:' "$WORK/out.log" || fail "case 18 missing catalog: $(cat "$WORK/out.log")"
-grep -qF -- '--products focus --yes' "$WORK/out.log" || fail "case 18 missing non-interactive example: $(cat "$WORK/out.log")"
+grep -qF -- '--products search --yes' "$WORK/out.log" || fail "case 18 missing non-interactive example: $(cat "$WORK/out.log")"
 [ ! -e "$WORK/bin_u_nonint/webtile-focus" ] || fail "case 18 installed focus without --products"
 [ ! -e "$WORK/bin_u_nonint/webtile-scrape" ] || fail "case 18 installed scrape without --products"
 
@@ -579,4 +580,13 @@ if env NO_SETUP=1 VERSION="$VER" BASE_URL="$BASE/multi" INSTALL_DIR="$WORK/bin_u
 fi
 grep -q 'foreign-unified' "$WORK/bin_u_foreign/webtile-focus" || fail "case 20 modified foreign binary"
 
-echo "install_test.sh: ALL 20 CASES PASSED"
+# Case 21: search is a catalog product, so the unified installer resolves it and then fails the download (the multi layout has no search release) without installing anything.
+if env NO_SETUP=1 VERSION="$VER" BASE_URL="$BASE/multi" INSTALL_DIR="$WORK/bin_u_search" \
+  sh "$UNIFIED_SCRIPT" --products search > "$WORK/out.log" 2>&1; then
+  fail "case 21 search install without a search release unexpectedly succeeded"
+fi
+grep -qF 'download failed' "$WORK/out.log" || fail "case 21 missing download failure: $(cat "$WORK/out.log")"
+! grep -qF 'unknown product' "$WORK/out.log" || fail "case 21 rejected search as unknown product: $(cat "$WORK/out.log")"
+[ ! -e "$WORK/bin_u_search/webtile-search" ] || fail "case 21 installed webtile-search without a release"
+
+echo "install_test.sh: ALL 21 CASES PASSED"

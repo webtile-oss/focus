@@ -1,40 +1,19 @@
 # Unified installer for Webtile products on Windows (https://webtile.sh/install.ps1).
 #
-# Installs one or more Webtile binaries from GitHub releases, verifies each SHA-256 checksum against checksums.txt,
-# updates the user PATH once when needed, and runs "<binary> setup" for each installed product.
-#
-# Usage, in Windows PowerShell 5.1 or PowerShell 7:
-#   irm https://webtile.sh/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -List
-#   & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products focus -Yes
-#   & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products scrape,focus -Yes -Harness claude
-#   & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products all -Yes
-#
-# Or with environment variables before "irm ... | iex":
-#   $env:PRODUCTS = 'focus'; $env:YES = '1'; irm https://webtile.sh/install.ps1 | iex
-#
-# Environment overrides:
-#   PRODUCTS        Comma-separated product IDs (for example focus or scrape,focus) or "all".
-#   VERSION         Release version override for all selected products (with or without leading v).
-#   VERSION_<ID>    Per-product version override (for example VERSION_FOCUS, VERSION_SCRAPE).
-#   INSTALL_DIR     Destination folder for all binaries. Default: $env:LOCALAPPDATA\Programs\webtile.
-#   BASE_URL        Override base URL for offline tests or mirrors. Supports both per-product layout
-#                   (<BASE_URL>/<id>/checksums.txt and <BASE_URL>/<id>/<asset>) and flat layout
-#                   (<BASE_URL>/checksums.txt and <BASE_URL>/<asset>).
-#   BASE_URL_<ID>   Per-product base URL override (for example BASE_URL_FOCUS).
-#   NO_SETUP        Set to 1 to skip "<binary> setup".
-#   ALLOW_ROOT      Set to 1 to allow a run as Administrator. Default: refused.
-#   FORCE           Set to 1 to replace a binary owned by Scoop.
-#   YES             Set to 1 to forward --yes to "<binary> setup".
-#   HARNESS         Agent harness filter forwarded as --harness <value> to "<binary> setup".
-#
-# Windows ARM64 has no arm64 release archive yet, so it installs the amd64 build, which runs under emulation.
+# Installs or uninstalls one or more Webtile binaries from GitHub releases, verifies each SHA-256
+# checksum against checksums.txt, updates the user PATH once when needed, and coordinates setup
+# (Q5: single combined preview + single confirmation across multiple products).
 param(
     [switch]$List,
     [string]$Products = '',
+    [switch]$All,
+    [string]$Uninstall = '',
+    [string]$Dir = '',
     [switch]$NoSetup,
     [switch]$Yes,
     [string]$Harness = '',
+    [string]$Hooks = '',
+    [string]$UpdateCheck = '',
     [switch]$DryRun,
     [switch]$AllowRoot,
     [switch]$NoModifyPath,
@@ -51,10 +30,7 @@ param(
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
 
-    # -----------------------------------------------------------------------
-    # Product catalog: to add a new Webtile product (for example search),
-    # append one object to $WebtileCatalog below.
-    # -----------------------------------------------------------------------
+    # Product catalog (synced with catalog.json)
     $WebtileCatalog = @(
         [pscustomobject]@{
             Id      = 'scrape'
@@ -67,18 +43,33 @@ param(
             Binary  = 'webtile-focus'
             Repo    = 'webtile-oss/focus'
             Summary = 'Single-binary LSP code intelligence and native MCP server.'
+        },
+        [pscustomobject]@{
+            Id      = 'search'
+            Binary  = 'webtile-search'
+            Repo    = 'webtile-oss/search'
+            Summary = 'Single-binary web and vertical search engine and native MCP server.'
+        },
+        [pscustomobject]@{
+            Id      = 'track'
+            Binary  = 'webtile-track'
+            Repo    = 'webtile-oss/track'
+            Summary = 'Single-binary codebase bug-pattern memory and native MCP server.'
         }
     )
 
     function Show-WebtileUsage {
-        Write-Output 'Usage: webtile-install.ps1 [-List] [-Products <csv|all>] [-NoSetup] [-Yes] [-Harness <csv>] [-DryRun] [-AllowRoot] [-NoModifyPath]'
-        Write-Output ''
-        Write-Output 'Examples:'
-        Write-Output '  irm https://webtile.sh/install.ps1 | iex'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -List'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products focus -Yes'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products scrape,focus -Yes'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products all -Yes'
+        Write-Output 'Usage: webtile-install.ps1 [-List] [-Products <csv|all>] [-All] [-Uninstall <csv|all>] [-Dir <path>] [-NoSetup] [-Yes] [-Harness <csv>] [-Hooks <on|off>] [-UpdateCheck <on|off>] [-DryRun] [-AllowRoot] [-NoModifyPath]'
+    }
+
+    function Test-WebtileSupportsHooks([string]$BinPath) {
+        try {
+            $helpText = (& $BinPath setup --help 2>&1 | Out-String)
+            return $helpText -match '(?m)(^|\s)--?hooks(\s|=|$)'
+        }
+        catch {
+            return $false
+        }
     }
 
     function Show-WebtileCatalog {
@@ -154,9 +145,9 @@ param(
         Write-Output ''
         Write-Output 'Re-run with -Products <list|all> (or set $env:PRODUCTS):'
         Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -List'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products focus -Yes'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products scrape,focus -Yes'
-        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products all -Yes'
+        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products search -Yes'
+        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -Products scrape,search -Yes'
+        Write-Output '  & ([scriptblock]::Create((irm https://webtile.sh/install.ps1))) -All -Yes'
     }
 
     function Get-WebtileArch {
@@ -271,7 +262,49 @@ param(
             return
         }
 
+        $allowRoot = $Opts.AllowRoot -or ($env:ALLOW_ROOT -eq '1')
+        $forceOverwrite = $Opts.Force -or ($env:FORCE -eq '1')
+        $noSetup = $Opts.NoSetup -or ($env:NO_SETUP -eq '1')
+        $yesFlag = $Opts.Yes -or ($env:YES -eq '1')
+
+        $installDir = $Opts.Dir
+        if ([string]::IsNullOrEmpty($installDir)) { $installDir = $Opts.InstallDir }
+        if ([string]::IsNullOrEmpty($installDir)) { $installDir = $env:INSTALL_DIR }
+        if ([string]::IsNullOrEmpty($installDir)) {
+            if ([string]::IsNullOrEmpty($env:LOCALAPPDATA)) { throw 'LOCALAPPDATA is not set; set INSTALL_DIR' }
+            $installDir = Join-Path $env:LOCALAPPDATA 'Programs\webtile'
+        }
+
+        if (-not [string]::IsNullOrEmpty($Opts.Uninstall)) {
+            if (Test-WebtileElevated -and -not $allowRoot) {
+                throw 'refusing to run as Administrator; pass -AllowRoot / set ALLOW_ROOT=1'
+            }
+            $toRemove = Resolve-SelectedProducts $Opts.Uninstall $false
+            if ($Opts.DryRun) {
+                foreach ($product in $toRemove) {
+                    $dest = Join-Path $installDir "$($product.Binary).exe"
+                    Write-Output "$($product.Id): would run $($product.Binary) setup --undo --yes and remove $dest"
+                }
+                return
+            }
+            if (-not $yesFlag) {
+                if (-not (Test-WebtileInteractive)) { throw 'uninstall requires -Yes in non-interactive runs' }
+                $ans = Read-Host "Uninstall $($Opts.Uninstall) from $installDir? [y/N]"
+                if ($ans -notin @('y', 'Y', 'yes', 'YES', 'Yes')) { return }
+            }
+            foreach ($product in $toRemove) {
+                $dest = Join-Path $installDir "$($product.Binary).exe"
+                if (Test-Path -LiteralPath $dest -PathType Leaf) {
+                    if (-not $noSetup) { & $dest setup --undo --yes | Out-Null }
+                    Remove-Item -LiteralPath $dest -Force
+                    Write-Output "removed $($product.Binary) from $dest"
+                }
+            }
+            return
+        }
+
         $rawProducts = $Opts.Products
+        if ($Opts.All) { $rawProducts = 'all' }
         $productsSet = -not [string]::IsNullOrEmpty($rawProducts)
         if (-not $productsSet -and (Test-Path env:PRODUCTS)) {
             $rawProducts = $env:PRODUCTS
@@ -289,7 +322,7 @@ param(
                 Write-Output ('  {0}) {1,-8} - {2} ({3})' -f ($i + 1), $item.Id, $item.Summary, $item.Binary)
             }
             Write-Output '  a) all      - Install all Webtile products'
-            $answer = Read-Host 'Select products by number, name, or "all" (comma-separated, e.g. 1,2 or focus)'
+            $answer = Read-Host 'Select products by number, name, or "all" (comma-separated, e.g. 1,3 or search)'
             $trimmed = ''
             if ($null -ne $answer) { $trimmed = $answer.Trim().ToLowerInvariant() }
             if ($trimmed -eq '' -or $trimmed -eq 'q' -or $trimmed -eq 'quit') {
@@ -303,10 +336,13 @@ param(
             return
         }
 
-        $allowRoot = $Opts.AllowRoot -or ($env:ALLOW_ROOT -eq '1')
-        $forceOverwrite = $Opts.Force -or ($env:FORCE -eq '1')
-        $noSetup = $Opts.NoSetup -or ($env:NO_SETUP -eq '1')
-        $yesFlag = $Opts.Yes -or ($env:YES -eq '1')
+        if ($Opts.DryRun) {
+            foreach ($product in $selected) {
+                Write-Output "$($product.Id): would install $($product.Binary) ($($product.Repo)) to $installDir"
+            }
+            return
+        }
+
         $harness = $Opts.Harness
         if ([string]::IsNullOrEmpty($harness) -and -not [string]::IsNullOrEmpty($env:HARNESS)) {
             $harness = $env:HARNESS
@@ -334,14 +370,7 @@ param(
             Write-Output 'Windows ARM64 has no arm64 archive; installing the amd64 build, which runs under emulation.'
         }
 
-        $installDir = $Opts.InstallDir
-        if ([string]::IsNullOrEmpty($installDir)) { $installDir = $env:INSTALL_DIR }
-        if ([string]::IsNullOrEmpty($installDir)) {
-            if ([string]::IsNullOrEmpty($env:LOCALAPPDATA)) { throw 'LOCALAPPDATA is not set; set INSTALL_DIR' }
-            $installDir = Join-Path $env:LOCALAPPDATA 'Programs\webtile'
-        }
         $onSessionPath = @($env:Path -split ';' | Where-Object { $_.TrimEnd('\', '/') -ieq $installDir.TrimEnd('\', '/') }).Count -gt 0
-
         New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
         $installedPaths = @()
@@ -383,7 +412,6 @@ param(
                 }
 
                 Get-WebtileFile "$prodBase/$asset" $archive $httpsOnly
-
                 $expected = Get-ExpectedSha256 $sums $asset
                 $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
                 if ($actual -ne $expected) { throw "SHA-256 mismatch for ${asset}: expected $expected, got $actual" }
@@ -428,14 +456,67 @@ param(
             }
         }
         else {
+            $hooksOpt = $Opts.Hooks
+            if (-not [string]::IsNullOrEmpty($hooksOpt) -and $hooksOpt -notin @('on', 'off')) {
+                throw "-Hooks must be on or off (got: $hooksOpt)"
+            }
             $setupArgs = @('setup')
-            if ($yesFlag) { $setupArgs += '--yes' }
             if (-not [string]::IsNullOrEmpty($harness)) { $setupArgs += @('--harness', $harness) }
-            if ($Opts.DryRun) { $setupArgs += '--dry-run' }
+            if (-not [string]::IsNullOrEmpty($Opts.UpdateCheck)) { $setupArgs += @('--update-check=' + $Opts.UpdateCheck) }
             if ($allowRoot) { $setupArgs += '--allow-root' }
 
+            if (-not $yesFlag -and (Test-WebtileInteractive)) {
+                foreach ($entry in $installedPaths) {
+                    $previewArgs = @($setupArgs + '--dry-run')
+                    if (-not [string]::IsNullOrEmpty($hooksOpt) -and (Test-WebtileSupportsHooks $entry.Path)) {
+                        $previewArgs += ('--hooks=' + $hooksOpt)
+                    }
+                    & $entry.Path @previewArgs
+                }
+                $applyAns = Read-Host 'Apply setup for all installed Webtile tools? [Y/n]'
+                if ($applyAns -notin @('', 'y', 'Y', 'yes', 'YES', 'Yes')) {
+                    Write-Output 'setup skipped; nothing changed in agent configs'
+                    return
+                }
+                if ([string]::IsNullOrEmpty($hooksOpt)) {
+                    $anyHooks = $false
+                    foreach ($entry in $installedPaths) {
+                        if (Test-WebtileSupportsHooks $entry.Path) { $anyHooks = $true; break }
+                    }
+                    if ($anyHooks) {
+                        $hooksAns = Read-Host 'Wire silent agent hooks for products that support them? [y/N]'
+                        if ($hooksAns -in @('y', 'Y', 'yes', 'YES', 'Yes')) {
+                            $hooksOpt = 'on'
+                        }
+                        else {
+                            $hooksOpt = 'off'
+                        }
+                    }
+                }
+                if ([string]::IsNullOrEmpty($Opts.UpdateCheck)) {
+                    $ucAns = Read-Host 'Enable opt-in daily release checks? [y/N]'
+                    if ($ucAns -in @('y', 'Y', 'yes', 'YES', 'Yes')) {
+                        $setupArgs += '--update-check=on'
+                    }
+                    else {
+                        $setupArgs += '--update-check=off'
+                    }
+                }
+                $setupArgs += '--yes'
+            }
+            elseif ($yesFlag) {
+                if ([string]::IsNullOrEmpty($Opts.UpdateCheck)) {
+                    $setupArgs += '--update-check=off'
+                }
+                $setupArgs += '--yes'
+            }
+
             foreach ($entry in $installedPaths) {
-                & $entry.Path @setupArgs
+                $callArgs = @($setupArgs)
+                if (-not [string]::IsNullOrEmpty($hooksOpt) -and (Test-WebtileSupportsHooks $entry.Path)) {
+                    $callArgs += ('--hooks=' + $hooksOpt)
+                }
+                & $entry.Path @callArgs
                 $setupStatus = $LASTEXITCODE
                 if ($setupStatus -ne 0 -and $overallStatus -eq 0) {
                     $overallStatus = $setupStatus
@@ -455,9 +536,14 @@ param(
 } @{
     List         = $List.IsPresent
     Products     = $Products
+    All          = $All.IsPresent
+    Uninstall    = $Uninstall
+    Dir          = $Dir
     NoSetup      = $NoSetup.IsPresent
     Yes          = $Yes.IsPresent
     Harness      = $Harness
+    Hooks        = $Hooks
+    UpdateCheck  = $UpdateCheck
     DryRun       = $DryRun.IsPresent
     AllowRoot    = $AllowRoot.IsPresent
     NoModifyPath = $NoModifyPath.IsPresent

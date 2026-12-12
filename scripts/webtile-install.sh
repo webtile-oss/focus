@@ -1,48 +1,27 @@
 #!/bin/sh
 # Unified installer for Webtile products (https://webtile.sh/install).
 #
-# Installs one or more Webtile binaries from GitHub releases, verifies each SHA-256 checksum against checksums.txt,
-# updates PATH once when needed, and runs "<binary> setup" for each installed product.
+# Installs or uninstalls one or more Webtile binaries from GitHub releases, verifies each SHA-256
+# checksum against checksums.txt, updates PATH once when needed, and coordinates setup (Q5: single
+# combined preview + single confirmation across multiple products).
 #
 # Usage:
 #   curl -fsSL https://webtile.sh/install | sh
 #   curl -fsSL https://webtile.sh/install | sh -s -- --list
-#   curl -fsSL https://webtile.sh/install | sh -s -- --products focus --yes
-#   curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,focus --yes --harness claude
-#   curl -fsSL https://webtile.sh/install | sh -s -- --products all --yes
-#
-# Install flags, consumed here:
-#   --list             Print available Webtile products (id, binary, repo, summary) and exit 0.
-#   --products <list>  Comma-separated product IDs (for example focus or scrape,focus) or "all". Same as PRODUCTS=...
-#   --no-setup         Install binaries only; do not run "<binary> setup". Same as NO_SETUP=1.
-#   --add-to-path      When INSTALL_DIR is not on PATH, add it to your shell profile once without asking.
-#   --no-modify-path   Never edit a shell profile; print the line to add instead.
-#   -h, --help         Show usage and exit 0.
-#
-# Every other argument (for example --yes, --harness claude,codex, --dry-run, --allow-root) is forwarded to each
-# installed product's "<binary> setup".
-#
-# Environment:
-#   PRODUCTS         Comma-separated product IDs or "all" when --products is omitted.
-#   VERSION          Release version override for all selected products (with or without leading v).
-#   VERSION_<ID>     Per-product release version override (for example VERSION_FOCUS=0.1.0, VERSION_SCRAPE=0.2.0).
-#   INSTALL_DIR      Destination directory for all binaries. Default: $HOME/.local/bin.
-#   BASE_URL         Override base URL for offline tests or mirrors. Supports both per-product layout
-#                    (<BASE_URL>/<id>/checksums.txt and <BASE_URL>/<id>/<asset>) and flat layout
-#                    (<BASE_URL>/checksums.txt and <BASE_URL>/<asset>).
-#   BASE_URL_<ID>    Per-product base URL override (for example BASE_URL_FOCUS=http://127.0.0.1:8080/focus).
-#   ALLOW_ROOT       Set to 1 to allow installing as root (uid 0). Default: 0 (refused). Passes --allow-root to setup.
-#   FORCE            Set to 1 to overwrite an existing binary not owned by the product/current user.
-#   NO_SETUP         Set to 1 to skip "<binary> setup". Default: 0.
+#   curl -fsSL https://webtile.sh/install | sh -s -- --products search --yes
+#   curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,search --yes --harness claude
+#   curl -fsSL https://webtile.sh/install | sh -s -- --all --yes
+#   curl -fsSL https://webtile.sh/install | sh -s -- --uninstall search --yes
 set -eu
 
 # ---------------------------------------------------------------------------
-# Product catalog: id|binary|repo|summary
-# To add a new Webtile product (for example search), append one line here.
+# Product catalog: id|binary|repo|summary (synced with catalog.json)
 # ---------------------------------------------------------------------------
 WEBTILE_CATALOG='
 scrape|webtile-scrape|webtile-oss/scrape|Single-binary web scraper and native MCP server.
 focus|webtile-focus|webtile-oss/focus|Single-binary LSP code intelligence and native MCP server.
+search|webtile-search|webtile-oss/search|Single-binary web and vertical search engine and native MCP server.
+track|webtile-track|webtile-oss/track|Single-binary codebase bug-pattern memory and native MCP server.
 '
 
 TMP_DIR=""
@@ -63,25 +42,21 @@ usage() {
 Usage: webtile-install.sh [install flags] [setup flags]
 
 Install flags:
-  --list                List available Webtile products and exit
-  --products <csv|all>  Products to install (for example: focus, scrape,focus, all)
-  --no-setup            Install binaries only; skip "<binary> setup"
-  --add-to-path         Add INSTALL_DIR to your shell profile once without prompting
-  --no-modify-path      Never edit a shell profile; print the PATH line instead
-  -h, --help            Show this help and exit
-
-Setup flags (forwarded to each installed "<binary> setup"):
-  --yes                 Accept setup plan without prompting
-  --harness <csv>       Limit setup to specific agent harnesses (for example: claude,codex)
-  --dry-run             Print the setup plan without changing anything
-  --allow-root          Allow setup to configure agents as root (also needs ALLOW_ROOT=1)
-
-Examples:
-  curl -fsSL https://webtile.sh/install | sh
-  curl -fsSL https://webtile.sh/install | sh -s -- --list
-  curl -fsSL https://webtile.sh/install | sh -s -- --products focus --yes
-  curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,focus --yes
-  curl -fsSL https://webtile.sh/install | sh -s -- --products all --yes
+  --list                   List available Webtile products and exit
+  --products <csv|all>     Products to install (for example: search, scrape,search, all)
+  --all                    Shortcut for --products all
+  --uninstall <csv|all>    Uninstall selected Webtile products cleanly
+  --dir <path>             Destination directory (overrides INSTALL_DIR; default: ~/.local/bin)
+  --no-setup               Install binaries only; skip "<binary> setup"
+  --dry-run                Preview planned install, uninstall, or setup actions without changing files
+  --yes                    Apply setup/uninstall without prompting (D6: leaves update-check off unless --update-check=on)
+  --add-to-path            Add INSTALL_DIR to your shell profile once without prompting
+  --no-modify-path         Never edit a shell profile; print the PATH line instead
+  --harness <csv>          Limit setup to specific agent harnesses
+  --hooks <on|off>         Wire silent agent hooks for products that support them (default: ask interactively, off with --yes)
+  --update-check <on|off>  Explicitly set daily release check preference
+  --allow-root             Allow install/setup/uninstall as root (also needs ALLOW_ROOT=1)
+  -h, --help               Show this help and exit
 EOF
 }
 
@@ -112,7 +87,6 @@ lookup_product_by_index() {
   printf '%s\n' "$WEBTILE_CATALOG" | awk -F'|' -v idx="$1" 'NF >= 4 && $1 != "" { n++; if (n == idx) { print $1; exit } }'
 }
 
-# fetch_text HTTPS_ONLY URL prints the response body of URL to stdout.
 fetch_text() {
   ft_https=$1
   ft_url=$2
@@ -135,7 +109,6 @@ fetch_text() {
   fi
 }
 
-# fetch_to_file HTTPS_ONLY URL DEST downloads URL into DEST.
 fetch_to_file() {
   ff_https=$1
   ff_url=$2
@@ -159,7 +132,6 @@ fetch_to_file() {
   fi
 }
 
-# sha256_of FILE prints the SHA-256 hex digest of FILE.
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{ print $1 }'
@@ -193,8 +165,7 @@ cleanup_current_product_tmp() {
   fi
 }
 
-# cleanup removes only the files and directories that this run created under TMP_DIR, and any unfinished staged binary.
-# shellcheck disable=SC2329 # cleanup runs from the EXIT trap, which shellcheck does not follow.
+# shellcheck disable=SC2329 # cleanup runs from the EXIT trap.
 cleanup() {
   cleanup_current_product_tmp
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
@@ -209,7 +180,6 @@ tty_available() {
   ( exec < /dev/tty ) 2>/dev/null
 }
 
-# resolve_products RAW ALLOW_NUMBERS sets SELECTED_LIST to space-separated unique product IDs.
 resolve_products() {
   rp_raw=$1
   rp_allow_num=$2
@@ -264,7 +234,7 @@ prompt_products_tty() {
     printf '  %d) %-8s - %s (%s)\n' "$pt_idx" "$pt_id" "$pt_summary" "$pt_bin" > /dev/tty
   done
   printf '  a) %-8s - Install all Webtile products\n' "all" > /dev/tty
-  printf 'Select products by number, name, or "all" (comma-separated, e.g. 1,2 or focus): ' > /dev/tty
+  printf 'Select products by number, name, or "all" (comma-separated, e.g. 1,3 or search): ' > /dev/tty
   pt_answer=""
   if ! IFS= read -r pt_answer < /dev/tty; then
     printf '\nno products selected; nothing installed\n' >&2
@@ -287,21 +257,81 @@ print_non_interactive_guidance() {
 
 Re-run with --products <list|all> (or set PRODUCTS=...):
   curl -fsSL https://webtile.sh/install | sh -s -- --list
-  curl -fsSL https://webtile.sh/install | sh -s -- --products focus --yes
-  curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,focus --yes
-  curl -fsSL https://webtile.sh/install | sh -s -- --products all --yes
+  curl -fsSL https://webtile.sh/install | sh -s -- --products search --yes
+  curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,search --yes
+  curl -fsSL https://webtile.sh/install | sh -s -- --all --yes
 EOF
 }
 
-# Parse CLI flags while keeping all forwarded setup arguments intact in "$@".
+shell_profile() {
+  shell_name=${SHELL##*/}
+  case "$shell_name" in
+    zsh)
+      PROFILE_FILE="${ZDOTDIR:-$HOME}/.zshrc"
+      PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""
+      ;;
+    bash)
+      if [ "$OS" = darwin ]; then
+        PROFILE_FILE="$HOME/.bash_profile"
+      else
+        PROFILE_FILE="$HOME/.bashrc"
+      fi
+      PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""
+      ;;
+    fish)
+      PROFILE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+      PATH_LINE="fish_add_path \"$INSTALL_DIR\""
+      ;;
+    *)
+      PROFILE_FILE="$HOME/.profile"
+      PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""
+      ;;
+  esac
+  PATH_LINE="$PATH_LINE # added by webtile install"
+}
+
+add_path_line() {
+  if [ -f "$PROFILE_FILE" ] && grep -Fqx -- "$PATH_LINE" "$PROFILE_FILE"; then
+    printf 'already in %s\n' "$PROFILE_FILE"
+    return 0
+  fi
+  mkdir -p -- "$(dirname -- "$PROFILE_FILE")"
+  printf '%s\n' "$PATH_LINE" >> "$PROFILE_FILE"
+  printf 'added to %s; open a new terminal to use installed Webtile commands\n' "$PROFILE_FILE"
+}
+
+remove_path_line_if_empty() {
+  [ "$NO_MODIFY_PATH" = 0 ] || return 0
+  for rem_id in $(all_catalog_ids); do
+    lookup_product "$rem_id"
+    if [ -e "$INSTALL_DIR/$PROD_BIN" ]; then
+      return 0
+    fi
+  done
+  shell_profile
+  if [ -f "$PROFILE_FILE" ] && grep -Fqx -- "$PATH_LINE" "$PROFILE_FILE"; then
+    rp_tmp="$PROFILE_FILE.webtile-tmp.$$"
+    grep -Fvx -- "$PATH_LINE" "$PROFILE_FILE" > "$rp_tmp" || true
+    mv -f "$rp_tmp" "$PROFILE_FILE"
+    printf 'removed %s PATH entry from %s\n' "$INSTALL_DIR" "$PROFILE_FILE"
+  fi
+}
+
 LIST_ONLY=0
 SHOW_HELP=0
 RUN_SETUP=1
+DRY_RUN=0
+HAS_YES=0
+HAS_UPDATE_CHECK=0
+HOOKS_OPT=""
 ADD_TO_PATH=0
 NO_MODIFY_PATH=0
 HAS_ALLOW_ROOT_ARG=0
 PRODUCTS_SET=0
 RAW_PRODUCTS=""
+UNINSTALL_SET=0
+RAW_UNINSTALL=""
+DIR_OVERRIDE=""
 
 if [ -n "${PRODUCTS+x}" ]; then
   PRODUCTS_SET=1
@@ -311,6 +341,7 @@ if [ "${NO_SETUP:-0}" = 1 ]; then
   RUN_SETUP=0
 fi
 
+# Clear positional params after reading into loop via ARG_COUNT so setup flags stay intact.
 ARG_COUNT=$#
 while [ "$ARG_COUNT" -gt 0 ]; do
   arg=$1
@@ -320,28 +351,83 @@ while [ "$ARG_COUNT" -gt 0 ]; do
     --list) LIST_ONLY=1 ;;
     -h | --help) SHOW_HELP=1 ;;
     --no-setup) RUN_SETUP=0 ;;
+    --dry-run)
+      DRY_RUN=1
+      set -- "$@" "$arg"
+      ;;
+    --yes)
+      HAS_YES=1
+      set -- "$@" "$arg"
+      ;;
     --add-to-path) ADD_TO_PATH=1 ;;
     --no-modify-path) NO_MODIFY_PATH=1 ;;
+    --dir)
+      [ "$ARG_COUNT" -gt 0 ] || die "--dir requires a directory path"
+      DIR_OVERRIDE=$1
+      shift
+      ARG_COUNT=$((ARG_COUNT - 1))
+      ;;
+    --dir=*)
+      DIR_OVERRIDE=${arg#--dir=}
+      ;;
+    --all)
+      PRODUCTS_SET=1
+      RAW_PRODUCTS="${RAW_PRODUCTS:+$RAW_PRODUCTS,}all"
+      ;;
     --products)
-      [ "$ARG_COUNT" -gt 0 ] || die "--products requires a value (for example --products focus or --products all)"
+      [ "$ARG_COUNT" -gt 0 ] || die "--products requires a value (for example --products search or --products all)"
       val=$1
       shift
       ARG_COUNT=$((ARG_COUNT - 1))
       PRODUCTS_SET=1
-      if [ -n "$RAW_PRODUCTS" ]; then
-        RAW_PRODUCTS="$RAW_PRODUCTS,$val"
-      else
-        RAW_PRODUCTS=$val
-      fi
+      RAW_PRODUCTS="${RAW_PRODUCTS:+$RAW_PRODUCTS,}$val"
       ;;
     --products=*)
       val=${arg#--products=}
       PRODUCTS_SET=1
-      if [ -n "$RAW_PRODUCTS" ]; then
-        RAW_PRODUCTS="$RAW_PRODUCTS,$val"
-      else
-        RAW_PRODUCTS=$val
-      fi
+      RAW_PRODUCTS="${RAW_PRODUCTS:+$RAW_PRODUCTS,}$val"
+      ;;
+    --uninstall)
+      [ "$ARG_COUNT" -gt 0 ] || die "--uninstall requires a product list or all"
+      val=$1
+      shift
+      ARG_COUNT=$((ARG_COUNT - 1))
+      UNINSTALL_SET=1
+      RAW_UNINSTALL="${RAW_UNINSTALL:+$RAW_UNINSTALL,}$val"
+      ;;
+    --uninstall=*)
+      val=${arg#--uninstall=}
+      UNINSTALL_SET=1
+      RAW_UNINSTALL="${RAW_UNINSTALL:+$RAW_UNINSTALL,}$val"
+      ;;
+    --hooks)
+      [ "$ARG_COUNT" -gt 0 ] || die "--hooks requires on or off"
+      val=$1
+      shift
+      ARG_COUNT=$((ARG_COUNT - 1))
+      case "$val" in
+        on | off) HOOKS_OPT=$val ;;
+        *) die "--hooks must be on or off (got: $val)" ;;
+      esac
+      ;;
+    --hooks=*)
+      val=${arg#--hooks=}
+      case "$val" in
+        on | off) HOOKS_OPT=$val ;;
+        *) die "--hooks must be on or off (got: $val)" ;;
+      esac
+      ;;
+    --update-check)
+      [ "$ARG_COUNT" -gt 0 ] || die "--update-check requires on or off"
+      val=$1
+      shift
+      ARG_COUNT=$((ARG_COUNT - 1))
+      HAS_UPDATE_CHECK=1
+      set -- "$@" "--update-check=$val"
+      ;;
+    --update-check=*)
+      HAS_UPDATE_CHECK=1
+      set -- "$@" "$arg"
       ;;
     --allow-root)
       HAS_ALLOW_ROOT_ARG=1
@@ -366,14 +452,8 @@ fi
 if [ "$ADD_TO_PATH" = 1 ] && [ "$NO_MODIFY_PATH" = 1 ]; then
   die "--add-to-path and --no-modify-path cannot be used together"
 fi
-
-if [ "$PRODUCTS_SET" = 1 ]; then
-  resolve_products "$RAW_PRODUCTS" 0
-elif tty_available; then
-  prompt_products_tty
-else
-  print_non_interactive_guidance
-  exit 0
+if [ "$PRODUCTS_SET" = 1 ] && [ "$UNINSTALL_SET" = 1 ]; then
+  die "--products and --uninstall cannot be used together"
 fi
 
 if [ "$(id -u)" = 0 ] && [ "${ALLOW_ROOT:-0}" != 1 ]; then
@@ -392,13 +472,100 @@ case "$(uname -m)" in
   *) die "unsupported architecture: $(uname -m)" ;;
 esac
 
-INSTALL_DIR=${INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}
+if [ -n "$DIR_OVERRIDE" ]; then
+  INSTALL_DIR=$DIR_OVERRIDE
+else
+  INSTALL_DIR=${INSTALL_DIR:-${HOME:?HOME is not set}/.local/bin}
+fi
 case "$INSTALL_DIR" in
   /*) ;;
   *) INSTALL_DIR="$(pwd)/$INSTALL_DIR" ;;
 esac
 
-# Check PATH before installing or editing any shell profile.
+# Uninstall mode
+if [ "$UNINSTALL_SET" = 1 ]; then
+  resolve_products "$RAW_UNINSTALL" 0
+  if [ "$DRY_RUN" = 1 ]; then
+    printf 'dry run uninstall plan (INSTALL_DIR=%s):\n' "$INSTALL_DIR"
+    for prod_id in $SELECTED_LIST; do
+      lookup_product "$prod_id"
+      dest="$INSTALL_DIR/$PROD_BIN"
+      if [ -e "$dest" ] || [ -L "$dest" ]; then
+        printf '  %s: would run %s setup --undo --yes and remove %s\n' "$PROD_ID" "$PROD_BIN" "$dest"
+      else
+        printf '  %s: %s not found in %s (nothing to remove)\n' "$PROD_ID" "$PROD_BIN" "$INSTALL_DIR"
+      fi
+    done
+    exit 0
+  fi
+
+  if [ "$HAS_YES" = 0 ]; then
+    if tty_available; then
+      printf 'Uninstall %s from %s? [y/N] ' "$SELECTED_LIST" "$INSTALL_DIR" > /dev/tty
+      ans=""
+      IFS= read -r ans < /dev/tty || ans=n
+      case "$ans" in
+        y | Y | yes | YES | Yes) ;;
+        *)
+          printf 'uninstall cancelled; nothing removed\n'
+          exit 0
+          ;;
+      esac
+    else
+      die "uninstall requires --yes when no terminal is available"
+    fi
+  fi
+
+  for prod_id in $SELECTED_LIST; do
+    lookup_product "$prod_id"
+    dest="$INSTALL_DIR/$PROD_BIN"
+    marker="github.com/$PROD_REPO"
+    [ ! -d "$dest" ] || die "$dest is a directory; refusing to remove"
+    if [ -L "$dest" ] && [ "${FORCE:-0}" != 1 ]; then
+      die "$dest is a symlink not owned by webtile-install; remove it or set FORCE=1"
+    fi
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+      printf '%s: not installed at %s\n' "$PROD_BIN" "$dest"
+      continue
+    fi
+    if [ ! -L "$dest" ] && ! LC_ALL=C grep -q -F "$marker" "$dest" 2>/dev/null; then
+      if [ "${FORCE:-0}" != 1 ]; then
+        die "$dest does not carry $marker marker; refusing to remove (set FORCE=1 to override)"
+      fi
+    fi
+    if [ "$RUN_SETUP" = 1 ] && [ -x "$dest" ]; then
+      "$dest" setup --undo --yes || true
+    fi
+    rm -f -- "$dest"
+    printf 'removed %s from %s\n' "$PROD_BIN" "$dest"
+  done
+  remove_path_line_if_empty
+  exit 0
+fi
+
+if [ "$PRODUCTS_SET" = 1 ]; then
+  resolve_products "$RAW_PRODUCTS" 0
+elif tty_available; then
+  prompt_products_tty
+else
+  print_non_interactive_guidance
+  exit 0
+fi
+
+if [ "$DRY_RUN" = 1 ]; then
+  printf 'dry run install plan (INSTALL_DIR=%s):\n' "$INSTALL_DIR"
+  for prod_id in $SELECTED_LIST; do
+    lookup_product "$prod_id"
+    printf '  %s: would install %s (%s) to %s/%s\n' "$PROD_ID" "$PROD_BIN" "$PROD_REPO" "$INSTALL_DIR" "$PROD_BIN"
+  done
+  if [ "$RUN_SETUP" = 1 ]; then
+    printf '  setup: would run "<binary> setup" for selected products\n'
+  else
+    printf '  setup: skipped (--no-setup)\n'
+  fi
+  exit 0
+fi
+
 PATH_AT_START=0
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) PATH_AT_START=1 ;;
@@ -410,7 +577,6 @@ trap 'exit 1' HUP INT TERM
 
 mkdir -p "$INSTALL_DIR"
 
-# install_product ID downloads, verifies, and atomically installs one catalog product into INSTALL_DIR.
 install_product() {
   lookup_product "$1" || die "internal error: unknown product $1"
   ip_upper=$(printf '%s' "$PROD_ID" | tr '[:lower:]-' '[:upper:]_')
@@ -497,7 +663,7 @@ install_product() {
     fi
     printf 'webtile-install: warning: replacing symlink %s\n' "$ip_dest" >&2
   elif [ -e "$ip_dest" ]; then
-    # shellcheck disable=SC2012 # ip_dest ends in /$PROD_BIN and ls -ldn prints numeric UID portably on Linux and macOS.
+    # shellcheck disable=SC2012 # ip_dest ends in /$PROD_BIN and ls -ldn prints numeric UID portably.
     ip_owner_uid=$(ls -ldn "$ip_dest" | awk '{ print $3 }')
     ip_cur_uid=$(id -u)
     if [ "$ip_owner_uid" != "$ip_cur_uid" ]; then
@@ -529,46 +695,6 @@ for prod_id in $SELECTED_LIST; do
   INSTALLED_BINS="${INSTALLED_BINS:+$INSTALLED_BINS }$PROD_BIN"
 done
 
-# shell_profile sets PROFILE_FILE and PATH_LINE for the user's login shell.
-shell_profile() {
-  shell_name=${SHELL##*/}
-  case "$shell_name" in
-    zsh)
-      PROFILE_FILE="${ZDOTDIR:-$HOME}/.zshrc"
-      PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""
-      ;;
-    bash)
-      if [ "$OS" = darwin ]; then
-        PROFILE_FILE="$HOME/.bash_profile"
-      else
-        PROFILE_FILE="$HOME/.bashrc"
-      fi
-      PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""
-      ;;
-    fish)
-      PROFILE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
-      PATH_LINE="fish_add_path \"$INSTALL_DIR\""
-      ;;
-    *)
-      PROFILE_FILE="$HOME/.profile"
-      PATH_LINE="export PATH=\"$INSTALL_DIR:\$PATH\""
-      ;;
-  esac
-  PATH_LINE="$PATH_LINE # added by webtile install"
-}
-
-# add_path_line appends PATH_LINE to PROFILE_FILE once.
-add_path_line() {
-  if [ -f "$PROFILE_FILE" ] && grep -Fqx -- "$PATH_LINE" "$PROFILE_FILE"; then
-    printf 'already in %s\n' "$PROFILE_FILE"
-    return 0
-  fi
-  mkdir -p -- "$(dirname -- "$PROFILE_FILE")"
-  printf '%s\n' "$PATH_LINE" >> "$PROFILE_FILE"
-  printf 'added to %s; open a new terminal to use installed Webtile commands\n' "$PROFILE_FILE"
-}
-
-# Update PATH once cleanly after all selected binaries are installed.
 if [ "$PATH_AT_START" = 0 ]; then
   shell_profile
   printf 'note: %s is not in PATH. For your shell, add this line to %s:\n  %s\n' "$INSTALL_DIR" "$PROFILE_FILE" "$PATH_LINE"
@@ -602,13 +728,90 @@ if [ "${ALLOW_ROOT:-0}" = 1 ] && [ "$HAS_ALLOW_ROOT_ARG" = 0 ]; then
   set -- "$@" --allow-root
 fi
 
+supports_hooks_flag() {
+  "$1" setup --help 2>&1 | grep -Eq '(^|[[:space:]])--?hooks([[:space:]=]|$)'
+}
+
+run_product_setup() {
+  rps_bin=$1
+  shift
+  if [ "$PATH_AT_START" = 1 ]; then
+    PATH="$INSTALL_DIR:$PATH" "$INSTALL_DIR/$rps_bin" setup "$@"
+  else
+    "$INSTALL_DIR/$rps_bin" setup "$@"
+  fi
+}
+
+# Q5: Coordinated single preview + single confirmation across multiple installed products.
+if [ "$HAS_YES" = 0 ] && tty_available; then
+  printf '\nCombined setup preview:\n'
+  for bin in $INSTALLED_BINS; do
+    printf -- '--- %s ---\n' "$bin"
+    if [ -n "$HOOKS_OPT" ] && supports_hooks_flag "$INSTALL_DIR/$bin"; then
+      run_product_setup "$bin" --dry-run "$@" "--hooks=$HOOKS_OPT" || true
+    else
+      run_product_setup "$bin" --dry-run "$@" || true
+    fi
+  done
+
+  printf 'Apply setup for %s? [Y/n] ' "$INSTALLED_BINS" > /dev/tty
+  apply_ans=""
+  IFS= read -r apply_ans < /dev/tty || apply_ans=n
+  case "$apply_ans" in
+    "" | y | Y | yes | YES | Yes) ;;
+    *)
+      printf 'setup skipped; nothing changed in agent configs\n'
+      exit 0
+      ;;
+  esac
+
+  if [ -z "$HOOKS_OPT" ]; then
+    ANY_HOOKS=0
+    for bin in $INSTALLED_BINS; do
+      if supports_hooks_flag "$INSTALL_DIR/$bin"; then
+        ANY_HOOKS=1
+        break
+      fi
+    done
+    if [ "$ANY_HOOKS" = 1 ]; then
+      printf 'Wire silent agent hooks for products that support them? [y/N] ' > /dev/tty
+      hooks_ans=""
+      IFS= read -r hooks_ans < /dev/tty || hooks_ans=n
+      case "$hooks_ans" in
+        y | Y | yes | YES | Yes) HOOKS_OPT=on ;;
+        *) HOOKS_OPT=off ;;
+      esac
+    fi
+  fi
+
+  if [ "$HAS_UPDATE_CHECK" = 0 ]; then
+    printf 'Enable opt-in daily release checks for installed Webtile tools? [y/N] ' > /dev/tty
+    uc_ans=""
+    IFS= read -r uc_ans < /dev/tty || uc_ans=n
+    case "$uc_ans" in
+      y | Y | yes | YES | Yes)
+        set -- "$@" --update-check=on
+        ;;
+      *)
+        set -- "$@" --update-check=off
+        ;;
+    esac
+  fi
+  set -- "$@" --yes
+fi
+
+# D6: --yes reaches setup as given; without an explicit --update-check, the daily release check stays off.
+if [ "$HAS_YES" = 1 ] && [ "$HAS_UPDATE_CHECK" = 0 ]; then
+  set -- "$@" --update-check=off
+fi
+
 overall_status=0
 for bin in $INSTALLED_BINS; do
   setup_status=0
-  if [ "$PATH_AT_START" = 1 ]; then
-    PATH="$INSTALL_DIR:$PATH" "$INSTALL_DIR/$bin" setup "$@" || setup_status=$?
+  if [ -n "$HOOKS_OPT" ] && supports_hooks_flag "$INSTALL_DIR/$bin"; then
+    run_product_setup "$bin" "$@" "--hooks=$HOOKS_OPT" || setup_status=$?
   else
-    "$INSTALL_DIR/$bin" setup "$@" || setup_status=$?
+    run_product_setup "$bin" "$@" || setup_status=$?
   fi
   if [ "$setup_status" -ne 0 ] && [ "$overall_status" = 0 ]; then
     overall_status=$setup_status
