@@ -175,6 +175,52 @@ agent, hook, or CLI
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): daemon process model, tiered settling matrix, 3-state honesty, LCS delta, git snapshots, hybrid symbol search, trust boundary, and MCP schemas
 - [`docs/UNIFIED_INSTALL.md`](docs/UNIFIED_INSTALL.md): unified `webtile.sh/install` scaffolding, human and agent flows, and how to register new Webtile products
 
+## Measured performance
+
+Numbers from `scripts/measure_performance.py` at commit 95d5245, the commit that contains the script. The binary was built with `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" ./cmd/webtile-focus`. The script gives every run a fresh HOME and fresh XDG_* directories under a work directory in `$TMPDIR`, so each language server starts with an empty Go build cache. Run it from the repository root:
+
+```sh
+TMPDIR=/path/to/scratch python3 scripts/measure_performance.py --work "$TMPDIR/perf-1"
+```
+
+Environment: Intel Core i5-13500 (20 threads), Nobara Linux 44, kernel 7.3.6, Go 1.27.4, gopls v0.23.0. Other sessions shared the machine during the run; the 1-minute load average was 7.2 on 20 threads when it finished, so these figures do not come from an idle machine. Two earlier runs of the script, at commits 5bbef74 and 416d5e2, gave warm gopls settle medians of 1.0 and 3.5 ms for an unchanged file, and 3.0 and 8.5 ms after an edit. Treat the warm figures as approximate.
+
+**Binary size** (F1): 11,108,512 bytes (10.59 MiB, 11.11 MB).
+
+**Daemon memory** (F2): `VmRSS` from `/proc/<pid>/status`, in kB (1024 bytes). The daemon was started with the arguments of a Unix auto-start (`serve --auto-started --socket <path> --listen off`).
+
+| Sample | Daemon process | gopls child process |
+| --- | --- | --- |
+| idle, 10 s after start | 15,888 kB | none |
+| after one Go diagnostics request (n = 1) | 16,116 kB | 635,716 kB |
+
+The first Go request took 440 ms wall-clock, with gopls settling in 402 ms. That call also starts gopls and builds its workspace state.
+
+**MCP initialize** (F3): one `initialize` request per process. Spawn to response includes process start. Request to response begins when the request line is written. p90 is nearest-rank.
+
+| Mode | Measure | n | median | p90 | min | max |
+| --- | --- | --- | --- | --- | --- | --- |
+| `webtile-focus mcp` (default), daemon running | spawn to response | 15 | 4.2 ms | 7.7 ms | 3.3 ms | 10.3 ms |
+| | request to response | 15 | 3.8 ms | 6.4 ms | 2.7 ms | 9.3 ms |
+| `webtile-focus mcp --standalone` | spawn to response | 15 | 3.8 ms | 5.1 ms | 3.3 ms | 7.8 ms |
+| | request to response | 15 | 3.4 ms | 4.3 ms | 2.9 ms | 7.0 ms |
+| `webtile-focus mcp` (default), no daemon running | spawn to response | 5 | 29.7 ms | 30.0 ms | 29.4 ms | 30.0 ms |
+| | request to response | 5 | 29.4 ms | 29.7 ms | 29.1 ms | 29.7 ms |
+
+The default mode joins the shared daemon over its Unix socket and auto-starts one when none answers. The "no daemon running" rows include that auto-start.
+
+**Warm diagnostics settle, Go** (F4): `webtile-focus diagnostics --json --mode all` on a Go module with one `main` package and no dependencies, with the daemon already running. Settle is the gopls `durationMs` the server reports, in whole milliseconds. Wall is the CLI process from start to exit, including the socket connect. n = 10 per row.
+
+| Condition | settle median | settle p90 | settle min | settle max | wall median |
+| --- | --- | --- | --- | --- | --- |
+| file unchanged between calls | 1.0 ms | 2 ms | 1 ms | 10 ms | 6.5 ms |
+| one line written before each call | 3.0 ms | 3 ms | 2 ms | 8 ms | 7.9 ms |
+
+Not measured:
+
+- TypeScript, Python and C/C++: the servers `tsgo`, `typescript-language-server`, `basedpyright-langserver`, `pyright-langserver` and `clangd` are not installed on this machine.
+- Rust: `rust-analyzer` is not installed. The `~/.cargo/bin/rust-analyzer` file is a rustup proxy, and the stable toolchain has no rust-analyzer component, so there are no Rust figures.
+
 ## License
 
 MIT. Webtile Focus is written from scratch by [Webtile Studios](https://webtile.sh) and depends only on MIT, BSD, and Apache-2.0 licensed modules. See [LICENSE](LICENSE).
