@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       - name: Format check
         run: make fmt-check
       - name: Tidy check
@@ -45,6 +46,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       - name: Stress test with race detector
         run: make test-stress
 
@@ -56,6 +58,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       - name: Vet for Windows, macOS arm64 and Linux arm64
         run: make vet-cross
 
@@ -84,6 +87,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       - name: Build release-equivalent binary
         run: >-
           go build -trimpath -ldflags "-s -w"
@@ -97,6 +101,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       # The offline installer suite serves its fixtures with the stdlib
       # python3 http.server. ubuntu-latest ships python3; CI installs no
       # Python packages.
@@ -113,6 +118,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       - name: Install govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -128,5 +134,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          check-latest: true
       - name: Check licenses
         run: make check-licenses
