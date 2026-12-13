@@ -4,8 +4,6 @@ Webtile Focus gives AI agents local LSP code intelligence and edit-introduced co
 
 Multiple agent sessions, hooks, and subagents share one warm daemon on your machine so language servers stay loaded without duplicating memory per subagent. Idle language servers shut down after 15 minutes and restart transparently on the next request. Diagnostics default to compiler and type errors from your project's own language server, with zero bundled style linters, and report `found`, `clean`, or `unknown` — never reporting a timeout or silent server as clean.
 
-Pre-release: version 0.1.0 is not published yet. Until it is, build from source with Go (below).
-
 ## Install
 
 All Webtile products share one unified installer. Its interactive menu offers `scrape`, `focus`, `search`, and `track`.
@@ -46,7 +44,7 @@ irm https://raw.githubusercontent.com/webtile-oss/focus/main/scripts/install.ps1
 
 Every installer verifies the release archive against `checksums.txt`, installs into your user folder (`~/.local/bin`, or `%LOCALAPPDATA%\Programs\webtile` / `webtile-focus`), updates `PATH` once when needed, and runs `webtile-focus setup`.
 
-Until 0.1.0 ships, build from source:
+Or build from source:
 
 ```sh
 go install github.com/webtile-oss/focus/cmd/webtile-focus@latest
@@ -177,49 +175,54 @@ agent, hook, or CLI
 
 ## Measured performance
 
-Numbers from `scripts/measure_performance.py` at commit 95d5245, the commit that contains the script. The binary was built with `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" ./cmd/webtile-focus`. The script gives every run a fresh HOME and fresh XDG_* directories under a work directory in `$TMPDIR`, so each language server starts with an empty Go build cache. Run it from the repository root:
+Numbers from `scripts/measure_performance.py`. The binary was built with `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" ./cmd/webtile-focus`. The script gives every run a fresh `HOME` and fresh `XDG_*` directories under a work directory in `$TMPDIR`, skips any language server not found on `PATH`, and verifies each measured server detects an injected type error (`found`) before taking warm settle samples. Run it from the repository root:
 
 ```sh
 TMPDIR=/path/to/scratch python3 scripts/measure_performance.py --work "$TMPDIR/perf-1"
 ```
 
-Environment: Intel Core i5-13500 (20 threads), Nobara Linux 44, kernel 7.3.6, Go 1.27.4, gopls v0.23.0. Other sessions shared the machine during the run; the 1-minute load average was 7.2 on 20 threads when it finished, so these figures do not come from an idle machine. Two earlier runs of the script, at commits 5bbef74 and 416d5e2, gave warm gopls settle medians of 1.0 and 3.5 ms for an unchanged file, and 3.0 and 8.5 ms after an edit. Treat the warm figures as approximate.
+Environment: Intel Core i5-13500 (20 threads), Nobara Linux 44, kernel `7.3.6-200.nobara.fc44.x86_64`, Go 1.27.5 (`linux/amd64`), Python 3.14.10. The 1-minute load average was 1.49 at start and 2.58 at finish on 20 threads (other sessions shared the machine). Language server versions measured: `gopls` v0.23.0, `tsgo` 7.0.0-dev.20260707.2, `basedpyright-langserver` 1.40.2, `rust-analyzer` 0.3.3146-standalone (2026-12-07), and `clangd` 23.1.0, plus a separate fallback run for `typescript-language-server` 6.1.0 with TypeScript 5.9.3 (with `tsgo` omitted from `PATH`).
 
-**Binary size** (F1): 11,108,512 bytes (10.59 MiB, 11.11 MB).
+**Binary size** (F1): 11,120,800 bytes (10.61 MiB, 11.12 MB).
 
-**Daemon memory** (F2): `VmRSS` from `/proc/<pid>/status`, in kB (1024 bytes). The daemon was started with the arguments of a Unix auto-start (`serve --auto-started --socket <path> --listen off`).
+**Daemon memory** (F2): `VmRSS` from `/proc/<pid>/status`, in kB (1024 bytes), summed across descendant processes for each language server. The daemon was started with the arguments of a Unix auto-start (`serve --auto-started --socket <path> --listen off`).
 
-| Sample | Daemon process | gopls child process |
+| Sample | Daemon process | Language server child processes |
 | --- | --- | --- |
-| idle, 10 s after start | 15,888 kB | none |
-| after one Go diagnostics request (n = 1) | 16,116 kB | 635,716 kB |
+| idle, 10 s after start | 15,904 kB | none |
+| after Go (`gopls`) warm | 16,520 kB | 581,044 kB (`gopls` x2) |
+| after all 5 language servers warm | 19,200 kB | 1,654,372 kB across `gopls`, `tsgo`, `basedpyright-langserver`, `rust-analyzer`, `clangd` |
 
-The first Go request took 440 ms wall-clock, with gopls settling in 402 ms. That call also starts gopls and builds its workspace state.
-
-**MCP initialize** (F3): one `initialize` request per process. Spawn to response includes process start. Request to response begins when the request line is written. p90 is nearest-rank.
+**MCP initialize** (F3): one `initialize` request per process. Spawn to response includes process start; request to response begins when the request line is written. p90 is nearest-rank.
 
 | Mode | Measure | n | median | p90 | min | max |
 | --- | --- | --- | --- | --- | --- | --- |
-| `webtile-focus mcp` (default), daemon running | spawn to response | 15 | 4.2 ms | 7.7 ms | 3.3 ms | 10.3 ms |
-| | request to response | 15 | 3.8 ms | 6.4 ms | 2.7 ms | 9.3 ms |
-| `webtile-focus mcp --standalone` | spawn to response | 15 | 3.8 ms | 5.1 ms | 3.3 ms | 7.8 ms |
-| | request to response | 15 | 3.4 ms | 4.3 ms | 2.9 ms | 7.0 ms |
-| `webtile-focus mcp` (default), no daemon running | spawn to response | 5 | 29.7 ms | 30.0 ms | 29.4 ms | 30.0 ms |
-| | request to response | 5 | 29.4 ms | 29.7 ms | 29.1 ms | 29.7 ms |
+| `webtile-focus mcp` (default), daemon running | spawn to response | 15 | 3.4 ms | 3.7 ms | 3.0 ms | 3.8 ms |
+| | request to response | 15 | 3.1 ms | 3.4 ms | 2.6 ms | 3.4 ms |
+| `webtile-focus mcp --standalone` | spawn to response | 15 | 3.1 ms | 3.5 ms | 2.4 ms | 4.0 ms |
+| | request to response | 15 | 2.8 ms | 3.1 ms | 2.2 ms | 3.5 ms |
+| `webtile-focus mcp` (default), no daemon running | spawn to response | 5 | 29.2 ms | 29.8 ms | 29.1 ms | 29.8 ms |
+| | request to response | 5 | 28.8 ms | 29.3 ms | 28.6 ms | 29.3 ms |
 
 The default mode joins the shared daemon over its Unix socket and auto-starts one when none answers. The "no daemon running" rows include that auto-start.
 
-**Warm diagnostics settle, Go** (F4): `webtile-focus diagnostics --json --mode all` on a Go module with one `main` package and no dependencies, with the daemon already running. Settle is the gopls `durationMs` the server reports, in whole milliseconds. Wall is the CLI process from start to exit, including the socket connect. n = 10 per row.
+**Diagnostics settle across languages** (F4): `webtile-focus diagnostics --json --mode all` on a single-file, zero-dependency workspace per language (`go.mod` + `main.go`, `tsconfig.json` + `src/main.ts`, `pyproject.toml` + `pyrightconfig.json` + `main.py`, `Cargo.toml` + `src/main.rs`, `compile_commands.json` + `main.cpp`), with the daemon already running. Settle is the server's whole-millisecond `durationMs`; wall is the CLI process from start to exit including socket connect. n = 10 per warm condition.
 
-| Condition | settle median | settle p90 | settle min | settle max | wall median |
-| --- | --- | --- | --- | --- | --- |
-| file unchanged between calls | 1.0 ms | 2 ms | 1 ms | 10 ms | 6.5 ms |
-| one line written before each call | 3.0 ms | 3 ms | 2 ms | 8 ms | 7.9 ms |
+| Language | Server | Method | Cold wall / settle | Unchanged settle median (wall) | After edit settle median (p90, min–max) | After edit wall median | Child RSS |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Go | `gopls` v0.23.0 | `gopls_barrier` | 477.3 ms / 432 ms | 1.0 ms (5.7 ms) | 2.0 ms (7 ms, 2–7 ms) | 6.7 ms | 581,044 kB |
+| TypeScript | `tsgo` 7.0.0-dev.20260707.2 | `pull` | 84.9 ms / 49 ms | 0.0 ms (3.8 ms) | 1.0 ms (1 ms, 1–1 ms) | 5.0 ms | 48,912 kB |
+| TypeScript (fallback) | `typescript-language-server` 6.1.0 + TS 5.9.3 | `push` | 658.7 ms / 585 ms | 0.0 ms (3.4 ms) | 506.0 ms (506 ms, 505–506 ms) | 510.6 ms | 381,968 kB |
+| Python | `basedpyright-langserver` 1.40.2 | `push` | 594.6 ms / 406 ms | 0.0 ms (3.7 ms) | 406.0 ms (408 ms, 404–410 ms) | 410.6 ms | 176,204 kB |
+| Rust | `rust-analyzer` 0.3.3146-standalone | `pull` | 11.4 ms / 3 ms (1,737.0 ms to ready) | 0.0 ms (4.0 ms) | 2.0 ms (3 ms, 2–3 ms) | 6.6 ms | 730,652 kB |
+| C++ | `clangd` 23.1.0 | `push` | 520.7 ms / 487 ms | 0.0 ms (3.2 ms) | 241.5 ms (253 ms, 240–254 ms) | 245.6 ms | 202,472 kB |
 
-Not measured:
+Notes on settling behavior observed during measurement:
 
-- TypeScript, Python and C/C++: the servers `tsgo`, `typescript-language-server`, `basedpyright-langserver`, `pyright-langserver` and `clangd` are not installed on this machine.
-- Rust: `rust-analyzer` is not installed. The `~/.cargo/bin/rust-analyzer` file is a rustup proxy, and the stable toolchain has no rust-analyzer component, so there are no Rust figures.
+- Every server detected the injected type error probe (`IncompatibleAssign` for Go, `2322` for TypeScript, `reportAssignmentType` for Python, `E0308` for Rust, `init_conversion_failed` for C++) and returned `clean` (or `found` on the alternating error edits for `typescript-language-server`), with zero `unknown` verdicts across all warm calls.
+- Push-settled servers (`typescript-language-server`, `basedpyright-langserver`, `clangd`) include Focus's default 150 ms push debounce after fresh `publishDiagnostics` arrive. On unchanged files, cached push state and pull `unchanged` replies finish in under 1 ms (`durationMs: 0`).
+- `rust-analyzer` indexes the Rust sysroot asynchronously after `initialize`; its first pull returns before indexing completes (11.4 ms), and indexing finished plus detected `E0308` at 1,737.0 ms. Warm edits were measured after indexing completed.
+- `typescript-language-server` suppresses duplicate empty `publishDiagnostics` on clean-to-clean edits (which Focus reports as `unknown` on timeout rather than guessing `clean`), so its fallback run alternates an error and a clean fix across the 10 warm edits. `tsgo` uses pull diagnostics and settles clean-to-clean edits in 1 ms.
 
 ## License
 

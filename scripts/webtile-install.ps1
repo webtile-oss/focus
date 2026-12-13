@@ -210,6 +210,87 @@ param(
         return $found[0]
     }
 
+    function Test-IsReparsePoint([string]$Path) {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item) { return $false }
+        return [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+    }
+
+    function Test-IsPackageManagerPath([string]$Path) {
+        $norm = $Path.Replace('/', '\')
+        foreach ($seg in @('\scoop\', '\chocolatey\', '\ProgramData\chocolatey\', '\Windows\', '\Program Files\', '\Program Files (x86)\', '\go\bin\')) {
+            if ($norm.IndexOf($seg, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                return $true
+            }
+        }
+        return $false
+    }
+
+    function Test-HasWebtileMarker([string]$Path, [string]$Repo) {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+        $bytes = [System.IO.File]::ReadAllBytes($Path)
+        $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+        return $text.IndexOf("github.com/$Repo", [System.StringComparison]::Ordinal) -ge 0
+    }
+
+    function Stop-WebtileDaemon([string]$DestPath) {
+        if ([string]::IsNullOrEmpty($DestPath)) { return }
+        $resolvedDest = $DestPath
+        try {
+            $resolvedDest = [System.IO.Path]::GetFullPath($DestPath)
+        }
+        catch {
+            $resolvedDest = $DestPath
+        }
+        $procName = [System.IO.Path]::GetFileNameWithoutExtension($resolvedDest)
+        $cimFailed = $false
+        try {
+            $exeFilter = ($procName + '.exe').Replace("'", "''")
+            $cimProcs = @(Get-CimInstance Win32_Process -Filter "Name = '$exeFilter'" -ErrorAction Stop)
+            foreach ($cp in $cimProcs) {
+                $exePath = [string]$cp.ExecutablePath
+                $cmdLine = [string]$cp.CommandLine
+                if (-not [string]::IsNullOrEmpty($exePath) -and (($exePath -ieq $resolvedDest) -or ($exePath -ieq $DestPath)) -and ($cmdLine -match '\bserve\b')) {
+                    try {
+                        $p = Get-Process -Id ([int]$cp.ProcessId) -ErrorAction SilentlyContinue
+                        if ($null -ne $p) {
+                            $p.CloseMainWindow() | Out-Null
+                            if (-not $p.WaitForExit(1500)) {
+                                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                                $p.WaitForExit(1500) | Out-Null
+                            }
+                        }
+                    }
+                    catch {
+                        # Ignore already-exited or inaccessible processes.
+                    }
+                }
+            }
+        }
+        catch {
+            $cimFailed = $true
+        }
+        if ($cimFailed) {
+            $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object {
+                $pPath = ''
+                try { $pPath = [string]$_.Path } catch { $pPath = '' }
+                -not [string]::IsNullOrEmpty($pPath) -and (($pPath -ieq $resolvedDest) -or ($pPath -ieq $DestPath))
+            })
+            foreach ($p in $procs) {
+                try {
+                    $p.CloseMainWindow() | Out-Null
+                    if (-not $p.WaitForExit(1500)) {
+                        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                        $p.WaitForExit(1500) | Out-Null
+                    }
+                }
+                catch {
+                    # Ignore already-exited or inaccessible processes.
+                }
+            }
+        }
+    }
+
     function Install-WebtileBinary([string]$Binary, [string]$Dest, [string]$BinaryName) {
         $old = "$Dest.old"
         if (Test-Path -LiteralPath $Dest -PathType Leaf) {
@@ -243,6 +324,40 @@ param(
             }
             $newPath = (@($entries) + $Folder) -join ';'
             $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        }
+        finally {
+            $key.Close()
+        }
+        [Environment]::SetEnvironmentVariable('WEBTILE_PATH_REFRESH', '1', 'User')
+        [Environment]::SetEnvironmentVariable('WEBTILE_PATH_REFRESH', $null, 'User')
+        return $true
+    }
+
+    function Remove-FromUserPathIfEmpty([string]$InstallDir) {
+        if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) { return $false }
+        foreach ($item in $WebtileCatalog) {
+            $candidate = Join-Path $InstallDir "$($item.Binary).exe"
+            if (Test-Path -LiteralPath $candidate) { return $false }
+        }
+        $wanted = $InstallDir.TrimEnd('\', '/')
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        if ($null -eq $key) { return $false }
+        try {
+            $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $entries = @($raw -split ';' | Where-Object { $_ -ne '' })
+            $kept = @()
+            $removed = $false
+            foreach ($entry in $entries) {
+                $expanded = [Environment]::ExpandEnvironmentVariables($entry)
+                if (($entry.TrimEnd('\', '/') -ieq $wanted) -or ($expanded.TrimEnd('\', '/') -ieq $wanted)) {
+                    $removed = $true
+                }
+                else {
+                    $kept += $entry
+                }
+            }
+            if (-not $removed) { return $false }
+            $key.SetValue('Path', ($kept -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
         }
         finally {
             $key.Close()
@@ -294,10 +409,53 @@ param(
             }
             foreach ($product in $toRemove) {
                 $dest = Join-Path $installDir "$($product.Binary).exe"
-                if (Test-Path -LiteralPath $dest -PathType Leaf) {
-                    if (-not $noSetup) { & $dest setup --undo --yes | Out-Null }
-                    Remove-Item -LiteralPath $dest -Force
-                    Write-Output "removed $($product.Binary) from $dest"
+                $item = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+                if ($null -eq $item) {
+                    Write-Output "$($product.Binary): not installed at $dest"
+                    continue
+                }
+                if ($item.PSIsContainer) {
+                    throw "$dest is a folder; refusing to remove"
+                }
+                $safeToExec = $true
+                if (Test-IsReparsePoint $dest) {
+                    $safeToExec = $false
+                    if (-not $forceOverwrite) {
+                        throw "$dest is a symlink/reparse point not owned by webtile-install; remove it or pass -Force"
+                    }
+                    Write-Warning "removing reparse point $dest"
+                }
+                if (Test-IsPackageManagerPath $dest) {
+                    $safeToExec = $false
+                    if (-not $forceOverwrite) {
+                        throw "$dest is in a package-manager path; uninstall with your package manager or pass -Force"
+                    }
+                    Write-Warning "removing package-managed path $dest"
+                }
+                if (-not (Test-IsReparsePoint $dest) -and -not (Test-HasWebtileMarker $dest $product.Repo)) {
+                    $safeToExec = $false
+                    if (-not $forceOverwrite) {
+                        throw "$dest does not carry github.com/$($product.Repo) marker; refusing to remove (pass -Force to override)"
+                    }
+                    Write-Warning "removing unmarked file $dest without executing it"
+                }
+                if (-not $noSetup -and $safeToExec) {
+                    try {
+                        & $dest setup --undo --yes | Out-Null
+                    }
+                    catch {
+                        Write-Warning "setup --undo failed for $($product.Binary): $($_.Exception.Message)"
+                    }
+                }
+                if ($safeToExec) {
+                    Stop-WebtileDaemon $dest
+                }
+                Remove-Item -LiteralPath $dest -Force
+                Write-Output "removed $($product.Binary) from $dest"
+            }
+            if (-not $Opts.NoModifyPath) {
+                if (Remove-FromUserPathIfEmpty $installDir) {
+                    Write-Output "removed $installDir from your user PATH"
                 }
             }
             return
@@ -419,16 +577,32 @@ param(
                 $extract = Join-Path $prodTmp 'extract'
                 Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
                 $binary = Join-Path $extract $exeName
-                if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
-                    throw "archive $asset does not contain $exeName"
+                if ((Test-IsReparsePoint $binary) -or -not (Test-Path -LiteralPath $binary -PathType Leaf)) {
+                    throw "archive $asset does not contain regular $exeName"
                 }
 
                 $dest = Join-Path $installDir $exeName
                 if (Test-Path -LiteralPath $dest -PathType Container) {
                     throw "$dest is a folder; remove it or set INSTALL_DIR"
                 }
-                if ((Test-Path -LiteralPath $dest -PathType Leaf) -and ($dest -match '\\scoop\\') -and (-not $forceOverwrite)) {
-                    throw "$dest is owned by Scoop; upgrade with: scoop update $($product.Binary), or pass -Force"
+                if (Test-IsPackageManagerPath $dest) {
+                    if (-not $forceOverwrite) {
+                        throw "$dest is in a package-manager path; upgrade with your package manager or pass -Force"
+                    }
+                    Write-Warning "overwriting package-managed path $dest"
+                }
+                if (Test-IsReparsePoint $dest) {
+                    if (-not $forceOverwrite) {
+                        throw "$dest is a symlink/reparse point not owned by webtile-install; remove it or pass -Force"
+                    }
+                    Write-Warning "replacing reparse point $dest"
+                    Remove-Item -LiteralPath $dest -Force
+                }
+                elseif ((Test-Path -LiteralPath $dest -PathType Leaf) -and (-not (Test-HasWebtileMarker $dest $product.Repo))) {
+                    if (-not $forceOverwrite) {
+                        throw "$dest already exists and does not appear to be $($product.Binary); remove it or pass -Force"
+                    }
+                    Write-Warning "overwriting existing file $dest"
                 }
                 Install-WebtileBinary $binary $dest $exeName
                 Write-Output "installed $($product.Binary) $ver to $dest"

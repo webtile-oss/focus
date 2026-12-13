@@ -304,17 +304,40 @@ remove_path_line_if_empty() {
   [ "$NO_MODIFY_PATH" = 0 ] || return 0
   for rem_id in $(all_catalog_ids); do
     lookup_product "$rem_id"
-    if [ -e "$INSTALL_DIR/$PROD_BIN" ]; then
+    if [ -e "$INSTALL_DIR/$PROD_BIN" ] || [ -L "$INSTALL_DIR/$PROD_BIN" ]; then
       return 0
     fi
   done
   shell_profile
   if [ -f "$PROFILE_FILE" ] && grep -Fqx -- "$PATH_LINE" "$PROFILE_FILE"; then
     rp_tmp="$PROFILE_FILE.webtile-tmp.$$"
-    grep -Fvx -- "$PATH_LINE" "$PROFILE_FILE" > "$rp_tmp" || true
-    mv -f "$rp_tmp" "$PROFILE_FILE"
+    (umask 077 && grep -Fvx -- "$PATH_LINE" "$PROFILE_FILE" > "$rp_tmp") || true
+    cat "$rp_tmp" > "$PROFILE_FILE"
+    rm -f -- "$rp_tmp"
     printf 'removed %s PATH entry from %s\n' "$INSTALL_DIR" "$PROFILE_FILE"
   fi
+}
+
+stop_daemon_for_bin() {
+  sd_dest=$1
+  sd_uid=$(id -u)
+  sd_pids=$(ps -u "$sd_uid" -o pid=,args= 2>/dev/null | awk -v target="$sd_dest" '
+    {
+      pid = $1
+      line = $0
+      sub(/^[ \t]*[0-9]+[ \t]+/, "", line)
+      tlen = length(target)
+      if (substr(line, 1, tlen) == target) {
+        rest = substr(line, tlen + 1)
+        if (rest ~ /^[ \t]+(serve|daemon)([ \t]|$)/) {
+          print pid
+        }
+      }
+    }
+  ') || true
+  for sd_pid in $sd_pids; do
+    kill -TERM "$sd_pid" 2>/dev/null || true
+  done
 }
 
 LIST_ONLY=0
@@ -521,20 +544,50 @@ if [ "$UNINSTALL_SET" = 1 ]; then
     dest="$INSTALL_DIR/$PROD_BIN"
     marker="github.com/$PROD_REPO"
     [ ! -d "$dest" ] || die "$dest is a directory; refusing to remove"
-    if [ -L "$dest" ] && [ "${FORCE:-0}" != 1 ]; then
-      die "$dest is a symlink not owned by webtile-install; remove it or set FORCE=1"
-    fi
     if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
       printf '%s: not installed at %s\n' "$PROD_BIN" "$dest"
       continue
     fi
-    if [ ! -L "$dest" ] && ! LC_ALL=C grep -q -F "$marker" "$dest" 2>/dev/null; then
+    safe_to_exec=1
+    case "$dest" in
+      */Cellar/* | */Caskroom/* | */homebrew/* | */linuxbrew/* | /usr/bin/* | /bin/* | /usr/sbin/* | /usr/lib/* | */nix/store/* | */snap/* | */go/bin/*)
+        safe_to_exec=0
+        if [ "${FORCE:-0}" != 1 ]; then
+          die "$dest is in a package-manager path; uninstall with your package manager or set FORCE=1"
+        fi
+        printf 'webtile-install: warning: removing package-managed path %s\n' "$dest" >&2
+        ;;
+    esac
+    if [ -L "$dest" ]; then
+      safe_to_exec=0
       if [ "${FORCE:-0}" != 1 ]; then
-        die "$dest does not carry $marker marker; refusing to remove (set FORCE=1 to override)"
+        die "$dest is a symlink not owned by webtile-install; remove it or set FORCE=1"
+      fi
+      printf 'webtile-install: warning: removing symlink %s\n' "$dest" >&2
+    else
+      # shellcheck disable=SC2012 # dest ends in /$PROD_BIN and ls -ldn prints numeric UID portably.
+      un_owner_uid=$(ls -ldn "$dest" | awk '{ print $3 }')
+      un_cur_uid=$(id -u)
+      if [ "$un_owner_uid" != "$un_cur_uid" ]; then
+        safe_to_exec=0
+        if [ "${FORCE:-0}" != 1 ]; then
+          die "$dest is owned by uid $un_owner_uid (current uid $un_cur_uid); refusing to remove (set FORCE=1 to override)"
+        fi
+        printf 'webtile-install: warning: removing %s owned by uid %s\n' "$dest" "$un_owner_uid" >&2
+      fi
+      if [ ! -f "$dest" ] || ! LC_ALL=C grep -q -F "$marker" "$dest" 2>/dev/null; then
+        safe_to_exec=0
+        if [ "${FORCE:-0}" != 1 ]; then
+          die "$dest does not carry $marker marker; refusing to remove (set FORCE=1 to override)"
+        fi
+        printf 'webtile-install: warning: removing unmarked file %s without executing it\n' "$dest" >&2
       fi
     fi
-    if [ "$RUN_SETUP" = 1 ] && [ -x "$dest" ]; then
+    if [ "$RUN_SETUP" = 1 ] && [ "$safe_to_exec" = 1 ] && [ -x "$dest" ]; then
       "$dest" setup --undo --yes || true
+    fi
+    if [ "$safe_to_exec" = 1 ]; then
+      stop_daemon_for_bin "$dest"
     fi
     rm -f -- "$dest"
     printf 'removed %s from %s\n' "$PROD_BIN" "$dest"
@@ -635,7 +688,7 @@ install_product() {
   fetch_to_file "$ip_https_only" "$ip_base/$ip_asset" "$CUR_TMP_ASSET" ||
     die "download failed: $ip_base/$ip_asset"
 
-  ip_expected=$(awk -v name="$ip_asset" '$2 == name { count++; sum = $1 } END { if (count == 1) print sum }' \
+  ip_expected=$(awk -v name="$ip_asset" '{ f = $2; sub(/^\*/, "", f); if (f == name) { count++; sum = $1 } } END { if (count == 1) print sum }' \
     "$CUR_TMP_SUMS")
   [ -n "$ip_expected" ] || die "checksums.txt has no unique entry for $ip_asset"
 
@@ -645,7 +698,7 @@ install_product() {
   fi
 
   tar -xzf "$CUR_TMP_ASSET" -C "$CUR_TMP_EXTRACT" "$PROD_BIN"
-  [ -f "$CUR_TMP_BIN" ] || die "archive $ip_asset does not contain $PROD_BIN"
+  [ ! -L "$CUR_TMP_BIN" ] && [ -f "$CUR_TMP_BIN" ] || die "archive $ip_asset does not contain regular $PROD_BIN"
 
   ip_dest="$INSTALL_DIR/$PROD_BIN"
   [ ! -d "$ip_dest" ] || die "$ip_dest is a directory; remove it or set INSTALL_DIR"
@@ -671,7 +724,7 @@ install_product() {
         die "$ip_dest is owned by uid $ip_owner_uid (current uid $ip_cur_uid); remove it or set FORCE=1 to overwrite"
       fi
       printf 'webtile-install: warning: overwriting %s owned by uid %s\n' "$ip_dest" "$ip_owner_uid" >&2
-    elif ! LC_ALL=C grep -q -F "$ip_marker" "$ip_dest" 2>/dev/null; then
+    elif [ ! -f "$ip_dest" ] || ! LC_ALL=C grep -q -F "$ip_marker" "$ip_dest" 2>/dev/null; then
       if [ "${FORCE:-0}" != 1 ]; then
         die "$ip_dest already exists and does not appear to be $PROD_BIN; remove it or set FORCE=1 to overwrite"
       fi
