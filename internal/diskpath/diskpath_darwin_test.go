@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // TestTrueCaseAsksTheKernelForTheStoredSpelling runs against the real volume: on a case-insensitive APFS volume
@@ -44,5 +47,24 @@ func TestTrueCaseResolvesVarToPrivateVar(t *testing.T) {
 	got := TrueCase(tmp)
 	if !strings.HasPrefix(got, "/private/var/") {
 		t.Fatalf("TrueCase(%q) = %q, want the /private/var spelling", tmp, got)
+	}
+}
+
+// TestTrueCaseDoesNotBlockOnNamedPipes: a path handed to a tool can name a FIFO, and opening one without
+// O_NONBLOCK waits forever for a writer.
+func TestTrueCaseDoesNotBlockOnNamedPipes(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "Pipe")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	go func() { done <- TrueCase(fifo) }()
+	select {
+	case got := <-done:
+		if filepath.Base(got) != "Pipe" {
+			t.Fatalf("TrueCase(%q) = %q", fifo, got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TrueCase blocked on a named pipe")
 	}
 }

@@ -14,8 +14,8 @@ const enabled = true
 // storedPath asks the kernel for the path of p as stored on disk. It fails for a path that does not exist.
 func storedPath(p string) (string, bool) {
 	// O_EVTONLY opens for event notification only: no read permission is needed and the open does not keep a
-	// volume from being unmounted.
-	fd, err := unix.Open(p, unix.O_EVTONLY|unix.O_CLOEXEC, 0)
+	// volume from being unmounted. O_NONBLOCK keeps the open of a named pipe or a device from waiting for a peer.
+	fd, err := unix.Open(p, unix.O_EVTONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return "", false
 	}

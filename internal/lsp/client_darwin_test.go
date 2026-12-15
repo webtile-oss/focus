@@ -10,6 +10,9 @@ import (
 
 func TestResolveFilePathOpensDocumentsUnderTheirStoredSpelling(t *testing.T) {
 	ws := filepath.Join(t.TempDir(), "myRepo")
+	if err := os.MkdirAll(ws, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	writeTempFile(t, ws, "main.go", "package main\n")
 	if _, err := os.Stat(filepath.Join(ws, "MAIN.GO")); err != nil {
 		t.Skipf("volume is case-sensitive (%v)", err)
