@@ -58,6 +58,10 @@ type Options struct {
 	UpdateCheck string
 	// Skill selects where SKILL.md is managed: "user" (default when empty), "project", or "off".
 	Skill string
+	// Hooks is "on" to wire the silent PreToolUse and PostToolUse diagnostics hooks, "off" to skip them, or empty.
+	Hooks string
+	// PiExposure optionally sets Pi's MCP exposure mode ("codemode", "deferred", "direct", or "hidden").
+	PiExposure string
 }
 
 // CommandResult holds the captured stdout, stderr, and exit code of one harness CLI invocation.
@@ -222,7 +226,7 @@ type HarnessStatus struct {
 	Err error
 }
 
-// ValidHarnesses returns a fresh slice of supported --harness values in canonical order.
+// ValidHarnesses returns a fresh slice of supported canonical --harness values in canonical order.
 func ValidHarnesses() []string {
 	names := make([]string, len(setupTools))
 	for i, tool := range setupTools {
@@ -267,13 +271,21 @@ type setupStep struct {
 
 // setupRun carries resolved settings for one setup invocation into planning and execution.
 type setupRun struct {
-	env     Env
-	command string
-	dry     bool
-	undo    bool
+	env        Env
+	command    string
+	dry        bool
+	undo       bool
+	piExposure string
 	// isolated is the empty directory every harness command runs in so caller folder config does
 	// not affect global/user checks. Empty on dry runs.
 	isolated string
+}
+
+func (r setupRun) toolAddArgs(tool setupTool) []string {
+	if tool.name == "pi" {
+		return piAddArgsWithExposure(r.command, r.piExposure)
+	}
+	return tool.addArgs(r.command)
 }
 
 // Run executes `webtile-focus setup` with opts against env, writing user-facing plan/status output
@@ -308,6 +320,22 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 		return ExitUsage
 	}
 
+	hooksMode := strings.ToLower(strings.TrimSpace(opts.Hooks))
+	switch hooksMode {
+	case "", hooksOn, "off":
+	default:
+		_, _ = fmt.Fprintf(stderr, "%s: --hooks must be on or off, got %q\n", brand.BinaryName, opts.Hooks)
+		return ExitUsage
+	}
+
+	piExposure := strings.ToLower(strings.TrimSpace(opts.PiExposure))
+	switch piExposure {
+	case "", "codemode", "deferred", "direct", "hidden":
+	default:
+		_, _ = fmt.Fprintf(stderr, "%s: --pi-exposure must be codemode, deferred, direct, or hidden, got %q\n", brand.BinaryName, opts.PiExposure)
+		return ExitUsage
+	}
+
 	tools, err := selectSetupTools(opts.Harness)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
@@ -325,7 +353,7 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 		return ExitFailure
 	}
 
-	run := setupRun{env: env, command: command, dry: opts.DryRun, undo: opts.Undo}
+	run := setupRun{env: env, command: command, dry: opts.DryRun, undo: opts.Undo, piExposure: piExposure}
 	if !opts.DryRun {
 		isolated, mkErr := createSetupFolder(env)
 		if mkErr != nil {
@@ -336,11 +364,17 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 		run.isolated = isolated
 	}
 
-	plans := make([]setupPlan, 0, len(tools)+len(skillDirSpecs))
+	plans := make([]setupPlan, 0, len(tools)+len(skillDirSpecs)+len(jsonHookHarnesses))
 	for _, tool := range tools {
 		plans = append(plans, run.planTool(ctx, tool))
 	}
 	plans = append(plans, run.planSkills(tools, skillScope)...)
+	switch {
+	case opts.Undo:
+		plans = append(plans, run.planHooks(tools, false)...)
+	case hooksMode == hooksOn:
+		plans = append(plans, run.planHooks(tools, true)...)
+	}
 	writeSetupPlan(stdout, command, plans)
 
 	failures := countSetupState(plans, setupFailed)
@@ -675,24 +709,29 @@ func setupNoTerminalHint(command string, undo bool, harness, skill, goos string)
 		filepath.Dir(command) + ` instead, with: .\` + filepath.Base(command) + " " + args
 }
 
-// selectSetupTools returns the harnesses named by list in setupTools order. Empty selects all.
+// selectSetupTools returns the harnesses named by list in setupTools order. Empty or "all" selects all.
 func selectSetupTools(list string) ([]setupTool, error) {
-	if list == "" {
+	trimmed := strings.TrimSpace(list)
+	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		return setupTools, nil
 	}
 	wanted := make(map[string]bool)
 	for raw := range strings.SplitSeq(list, ",") {
-		name := strings.TrimSpace(raw)
-		idx := -1
-		for i, tool := range setupTools {
-			if tool.name == name {
-				idx = i
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if name == "all" {
+			return setupTools, nil
+		}
+		matched := ""
+		for _, tool := range setupTools {
+			if tool.matches(name) {
+				matched = tool.name
+				break
 			}
 		}
-		if idx < 0 {
-			return nil, fmt.Errorf("unknown harness %q (expected claude, codex, grok, pi, or opencode)", name)
+		if matched == "" {
+			return nil, fmt.Errorf("unknown harness %q (expected claude, agy, codex, grok, cursor, pi, opencode, or all)", name)
 		}
-		wanted[name] = true
+		wanted[matched] = true
 	}
 	var selected []setupTool
 	for _, tool := range setupTools {
@@ -765,7 +804,7 @@ func (r setupRun) planTool(ctx context.Context, tool setupTool) setupPlan {
 		}
 		if reason != "" {
 			p.state = setupSkipped
-			p.detail = reason + ", or add it by hand with: " + quoteCommand(append([]string{tool.bin}, tool.addArgs(r.command)...))
+			p.detail = reason + ", or add it by hand with: " + quoteCommand(append([]string{tool.bin}, r.toolAddArgs(tool)...))
 			return p
 		}
 	}
@@ -802,7 +841,7 @@ func (r setupRun) planTool(ctx context.Context, tool setupTool) setupPlan {
 	}
 	p.state, p.verb = setupChange, "add"
 	p.detail = note
-	p.steps = []setupStep{r.commandStep(tool, bin, "add", tool.addArgs(r.command))}
+	p.steps = []setupStep{r.commandStep(tool, bin, "add", r.toolAddArgs(tool))}
 	return p
 }
 
@@ -840,7 +879,7 @@ func withNote(detail, note string) string {
 // planDry returns the dry-run plan for an installed harness without running any CLI command.
 func (r setupRun) planDry(tool setupTool, bin string) setupPlan {
 	p := setupPlan{label: tool.label, state: setupChange, next: tool.next}
-	args := tool.addArgs(r.command)
+	args := r.toolAddArgs(tool)
 	p.verb = "add"
 	if r.undo {
 		if tool.removeArgs == nil {

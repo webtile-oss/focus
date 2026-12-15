@@ -151,7 +151,7 @@ func ResolveFile(workspace, file string) (absPath, relPath string, err error) {
 		} else {
 			candidate = filepath.Clean(filepath.Join(canonWS, trimmed))
 			if !isWithinDir(canonWS, candidate) {
-				return "", "", ferr.New(ferr.CodeInvalidRequest, fmt.Sprintf("file path escapes workspace: %s", label))
+				return "", "", ferr.New(ferr.CodeInvalidRequest, fmt.Sprintf("file path escapes workspace: %s (pass explicit absolute workspace)", label))
 			}
 		}
 	} else {
@@ -161,7 +161,7 @@ func ResolveFile(workspace, file string) (absPath, relPath string, err error) {
 	eval, evalErr := filepath.EvalSymlinks(candidate)
 	if evalErr != nil {
 		if canonWS != "" && !nearestExistingWithinDir(canonWS, candidate) {
-			return "", "", ferr.New(ferr.CodeInvalidRequest, fmt.Sprintf("file path escapes workspace: %s", label))
+			return "", "", ferr.New(ferr.CodeInvalidRequest, fmt.Sprintf("file path escapes workspace: %s (pass explicit absolute workspace)", label))
 		}
 		if linfo, lerr := os.Lstat(candidate); lerr == nil && linfo.Mode()&fs.ModeSymlink != 0 {
 			return "", "", ferr.New(ferr.CodeInvalidRequest, fmt.Sprintf("file path is an unresolvable symlink: %s", label))

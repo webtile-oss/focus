@@ -31,12 +31,14 @@ func executeSetup(ctx context.Context, args []string, env setup.Env, stdout, std
 	fs.Usage = func() { printSubcommandUsage(stderr, "setup [flags]", fs) }
 
 	yes := fs.Bool("yes", false, "apply planned changes without prompting")
-	harness := fs.String("harness", "", "comma-separated harnesses to target (claude,codex,grok,pi,opencode; empty selects all)")
+	harness := fs.String("harness", "", "comma-separated harnesses to target (claude,agy,codex,grok,cursor,pi,opencode,all; empty selects all)")
 	dryRun := fs.Bool("dry-run", false, "preview planned commands and file changes without applying them")
-	undo := fs.Bool("undo", false, "remove webtile-focus MCP server, managed SKILL.md files, and update-check setting")
+	undo := fs.Bool("undo", false, "remove webtile-focus MCP server, managed SKILL.md files, managed hooks, and update-check setting")
 	allowRoot := fs.Bool("allow-root", false, "permit running setup as root")
 	updateCheck := fs.String("update-check", "", "set daily release check preference: on or off")
+	hooks := fs.String("hooks", "", "wire silent PreToolUse and PostToolUse diagnostics hooks: on or off")
 	skill := fs.String("skill", setup.SkillScopeUser, "where to manage SKILL.md: user, project, or off")
+	piExposure := fs.String("pi-exposure", "", "Pi MCP exposure mode: codemode, deferred, direct, or hidden (empty uses Pi default)")
 
 	positional, err := parseArgs(fs, args)
 	if err != nil {
@@ -57,6 +59,8 @@ func executeSetup(ctx context.Context, args []string, env setup.Env, stdout, std
 		AllowRoot:   *allowRoot,
 		Harness:     strings.TrimSpace(*harness),
 		UpdateCheck: strings.ToLower(strings.TrimSpace(*updateCheck)),
+		Hooks:       strings.ToLower(strings.TrimSpace(*hooks)),
 		Skill:       strings.ToLower(strings.TrimSpace(*skill)),
+		PiExposure:  strings.ToLower(strings.TrimSpace(*piExposure)),
 	}, env, stdout, stderr)
 }

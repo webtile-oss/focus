@@ -318,26 +318,72 @@ remove_path_line_if_empty() {
   fi
 }
 
-stop_daemon_for_bin() {
-  sd_dest=$1
-  sd_uid=$(id -u)
-  sd_pids=$(ps -u "$sd_uid" -o pid=,args= 2>/dev/null | awk -v target="$sd_dest" '
+# list_daemon_pids prints this user's "<dest> serve|daemon" process ids. With mode "auto" it prints only
+# daemons a client started on demand (serve --auto-started, or the "serve --listen off --socket" command
+# line that earlier builds spawned); with mode "explicit" only the others; with "all" every one.
+list_daemon_pids() {
+  ldp_dest=$1
+  ldp_mode=$2
+  ps -u "$(id -u)" -o pid=,args= 2>/dev/null | awk -v target="$ldp_dest" -v mode="$ldp_mode" '
     {
       pid = $1
       line = $0
       sub(/^[ \t]*[0-9]+[ \t]+/, "", line)
       tlen = length(target)
-      if (substr(line, 1, tlen) == target) {
-        rest = substr(line, tlen + 1)
-        if (rest ~ /^[ \t]+(serve|daemon)([ \t]|$)/) {
-          print pid
-        }
+      if (substr(line, 1, tlen) != target) {
+        next
+      }
+      rest = substr(line, tlen + 1)
+      if (rest !~ /^[ \t]+(serve|daemon)([ \t]|$)/) {
+        next
+      }
+      auto = (rest ~ /[ \t]--auto-started(=true)?([ \t]|$)/ || rest ~ /^[ \t]+serve[ \t]+--listen[ \t]+off[ \t]+--socket[ \t]/)
+      if (mode == "all" || (mode == "auto" && auto) || (mode == "explicit" && !auto)) {
+        print pid
       }
     }
-  ') || true
-  for sd_pid in $sd_pids; do
-    kill -TERM "$sd_pid" 2>/dev/null || true
+  ' || true
+}
+
+# stop_daemon_for_bin sends SIGTERM to this user's "<dest> serve|daemon" processes selected by mode (see
+# list_daemon_pids; default "all") and sets SD_STOPPED to how many it signaled.
+stop_daemon_for_bin() {
+  sd_dest=$1
+  sd_mode=${2:-all}
+  SD_STOPPED=0
+  for sd_pid in $(list_daemon_pids "$sd_dest" "$sd_mode"); do
+    if kill -TERM "$sd_pid" 2>/dev/null; then
+      SD_STOPPED=$((SD_STOPPED + 1))
+    fi
   done
+}
+
+# refresh_daemons_after_install makes an update take effect for running daemons. Auto-started daemons keep
+# running the old code until they exit, so they are stopped; the next use starts the new version. An
+# active "<binary>.service" systemd user unit whose ExecStart runs this destination is restarted instead
+# of killed (a SIGTERM exit would leave it stopped under Restart=on-failure). Any other explicitly started
+# serve is left alone with a note.
+refresh_daemons_after_install() {
+  rd_dest=$1
+  rd_bin=$2
+  rd_ver=$3
+  stop_daemon_for_bin "$rd_dest" auto
+  if [ "$SD_STOPPED" -gt 0 ]; then
+    printf 'stopped %s running %s daemon process(es) from the previous version; the next use starts %s\n' "$SD_STOPPED" "$rd_bin" "$rd_ver"
+  fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "$rd_bin.service" 2>/dev/null &&
+    systemctl --user show -p ExecStart --value "$rd_bin.service" 2>/dev/null | grep -qF "path=$rd_dest "; then
+    if systemctl --user try-restart "$rd_bin.service" 2>/dev/null; then
+      printf 'restarted the %s.service user unit so it runs %s\n' "$rd_bin" "$rd_ver"
+      return 0
+    fi
+    printf 'note: could not restart %s.service; run "systemctl --user restart %s.service"\n' "$rd_bin" "$rd_bin"
+    return 0
+  fi
+  rd_explicit=$(list_daemon_pids "$rd_dest" explicit | tr '\n' ' ')
+  if [ -n "$rd_explicit" ]; then
+    printf 'note: an explicitly started "%s serve" (pid %s) still runs the previous version; restart it to use %s\n' "$rd_bin" "${rd_explicit% }" "$rd_ver"
+  fi
 }
 
 LIST_ONLY=0
@@ -740,6 +786,7 @@ install_product() {
 
   cleanup_current_product_tmp
   printf 'installed %s %s to %s\n' "$PROD_BIN" "$ip_ver" "$ip_dest"
+  refresh_daemons_after_install "$ip_dest" "$PROD_BIN" "$ip_ver"
 }
 
 INSTALLED_BINS=""

@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,7 +12,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/webtile-oss/focus/internal/brand"
 	"github.com/webtile-oss/focus/internal/engine"
@@ -19,14 +23,16 @@ import (
 const (
 	hookMaxStdinBytes  = 1 << 20
 	hookMaxOutputLines = 20
+	agyPendingTTL      = 5 * time.Minute
 )
 
-// hookPayload holds fields extracted from optional Claude Code / Codex / Pi / opencode hook JSON stdin.
+// hookPayload holds fields extracted from optional Claude Code / Antigravity / Codex / Pi / opencode hook JSON stdin.
 type hookPayload struct {
-	Phase     string
-	Workspace string
-	ToolName  string
-	Files     []string
+	Phase          string
+	ConversationID string
+	Workspace      string
+	ToolName       string
+	Files          []string
 }
 
 // runHook implements "webtile-focus hook [flags]".
@@ -49,8 +55,8 @@ func executeHook(
 	fs.SetOutput(stderr)
 	fs.Usage = func() { printSubcommandUsage(stderr, "hook [flags]", fs) }
 
-	harness := fs.String("harness", "claude", "output format: claude, codex, pi, opencode, or generic")
-	phaseFlag := fs.String("phase", "", "hook phase: pre or post (inferred from stdin payload when empty; defaults to post)")
+	harness := fs.String("harness", "claude", "output format: claude, agy, codex, pi, opencode, or generic")
+	phaseFlag := fs.String("phase", "", "hook phase: pre, post, or pre-invoke (inferred from stdin payload when empty; defaults to post)")
 	workspaceFlag := fs.String("workspace", "", "workspace root directory (overrides stdin cwd/workspace)")
 	includeWarnings := fs.Bool("include-warnings", false, "include warnings in addition to compiler/type errors")
 	timeoutMs := fs.Int("timeout-ms", 0, "diagnostics settle timeout in milliseconds")
@@ -71,15 +77,15 @@ func executeHook(
 
 	harnessNorm := strings.ToLower(strings.TrimSpace(*harness))
 	switch harnessNorm {
-	case "claude", "codex", "pi", "opencode", "generic":
+	case "claude", "agy", "codex", "pi", "opencode", "generic":
 	default:
-		_, _ = fmt.Fprintf(stderr, "%s: --harness must be claude, codex, pi, opencode, or generic, got %q\n", brand.BinaryName, *harness)
+		_, _ = fmt.Fprintf(stderr, "%s: --harness must be claude, agy, codex, pi, opencode, or generic, got %q\n", brand.BinaryName, *harness)
 		return exitUsage
 	}
 
-	phaseNorm := strings.ToLower(strings.TrimSpace(*phaseFlag))
-	if phaseNorm != "" && phaseNorm != "pre" && phaseNorm != "post" {
-		_, _ = fmt.Fprintf(stderr, "%s: --phase must be pre or post, got %q\n", brand.BinaryName, *phaseFlag)
+	phaseNorm := normalizeHookPhase(*phaseFlag)
+	if strings.TrimSpace(*phaseFlag) != "" && phaseNorm == "" {
+		_, _ = fmt.Fprintf(stderr, "%s: --phase must be pre, post, or pre-invoke, got %q\n", brand.BinaryName, *phaseFlag)
 		return exitUsage
 	}
 	if *timeoutMs < 0 {
@@ -110,6 +116,28 @@ func executeHook(
 		workspace = payload.Workspace
 	}
 
+	// Fast-path Antigravity PreInvocation: drain staged diagnostics without touching the daemon or LSPs.
+	if phase == "pre-invoke" {
+		if harnessNorm == "agy" {
+			if msg := drainAgyPending(getenv, payload.ConversationID); msg != "" {
+				if err := writeAgyPreInvocation(stdout, msg); err != nil {
+					_, _ = fmt.Fprintf(stderr, "%s: write hook output: %v\n", brand.BinaryName, err)
+					return exitFailure
+				}
+				return exitOK
+			}
+			_, _ = fmt.Fprintln(stdout, "{}")
+		}
+		return exitOK
+	}
+
+	// Without a conversationId on Antigravity PostToolUse, PreInvocation cannot correlate any staged message;
+	// avoid starting language servers whose diagnostics would be unreachable.
+	if harnessNorm == "agy" && phase == "post" && payload.ConversationID == "" {
+		_, _ = fmt.Fprintln(stdout, "{}")
+		return exitOK
+	}
+
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
@@ -129,7 +157,9 @@ func executeHook(
 			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
 			return exitFailure
 		}
-		if harnessNorm != "generic" {
+		if harnessNorm == "agy" {
+			_, _ = fmt.Fprintln(stdout, `{"decision":"allow"}`)
+		} else if harnessNorm != "generic" {
 			_, _ = fmt.Fprintln(stdout, "{}")
 		}
 		return exitOK
@@ -149,6 +179,27 @@ func executeHook(
 	if res == nil {
 		_, _ = fmt.Fprintf(stderr, "%s: empty diagnostics result\n", brand.BinaryName)
 		return exitFailure
+	}
+
+	if harnessNorm == "agy" {
+		// Antigravity PostToolUse supports only {} or overwriteResult (which replaces tool output).
+		// Stage non-clean delta diagnostics for the upcoming PreInvocation hook to inject via injectSteps
+		// without clobbering edit_file/write_file tool results.
+		switch res.Status {
+		case engine.StatusClean:
+		case engine.StatusFound:
+			msg := formatHookDiagnostics(res, hookMaxOutputLines)
+			if err := stageAgyPending(getenv, payload.ConversationID, msg); err != nil {
+				logger.Debug("failed to stage agy pending diagnostics", "err", err)
+			}
+		default:
+			msg := formatHookUnknown(res)
+			if err := stageAgyPending(getenv, payload.ConversationID, msg); err != nil {
+				logger.Debug("failed to stage agy pending diagnostics", "err", err)
+			}
+		}
+		_, _ = fmt.Fprintln(stdout, "{}")
+		return exitOK
 	}
 
 	switch res.Status {
@@ -207,10 +258,26 @@ func extractHookPayload(root map[string]any) hookPayload {
 			}
 		}
 	}
+	for _, k := range []string{"conversationId", "conversation_id", "session_id", "sessionId", "sessionID"} {
+		if v := stringField(root, k); v != "" {
+			p.ConversationID = v
+			break
+		}
+	}
 	for _, k := range []string{"workspace", "cwd", "working_directory", "workingDirectory", "directory", "project_dir", "projectDir"} {
 		if v := stringField(root, k); v != "" {
 			p.Workspace = v
 			break
+		}
+	}
+	if p.Workspace == "" {
+		if wsPaths, ok := root["workspacePaths"].([]any); ok {
+			for _, item := range wsPaths {
+				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+					p.Workspace = strings.TrimSpace(s)
+					break
+				}
+			}
 		}
 	}
 	for _, k := range []string{"tool_name", "toolName", "tool"} {
@@ -234,6 +301,14 @@ func extractHookPayload(root map[string]any) hookPayload {
 	}
 
 	collectFilesFromMap(root, addFile)
+	if tc, ok := root["toolCall"].(map[string]any); ok {
+		if p.ToolName == "" {
+			p.ToolName = stringField(tc, "name")
+		}
+		if args, ok := tc["args"].(map[string]any); ok {
+			collectFilesFromMap(args, addFile)
+		}
+	}
 	for _, k := range []string{"tool_input", "toolInput", "input", "args", "arguments"} {
 		val, ok := root[k]
 		if !ok || val == nil {
@@ -253,7 +328,7 @@ func extractHookPayload(root map[string]any) hookPayload {
 }
 
 func collectFilesFromMap(m map[string]any, add func(string)) {
-	for _, k := range []string{"file_path", "filePath", "path", "file", "target_file", "targetFile", "filename"} {
+	for _, k := range []string{"file_path", "filePath", "FilePath", "path", "Path", "file", "target_file", "targetFile", "TargetFile", "AbsolutePath", "filename"} {
 		if v := stringField(m, k); v != "" {
 			add(v)
 		}
@@ -299,6 +374,8 @@ func normalizeHookPhase(raw string) string {
 		return "pre"
 	case "post", "posttooluse", "post_tool_use", "after", "tool.execute.after", "tool_result":
 		return "post"
+	case "pre-invoke", "preinvoke", "preinvocation", "pre_invocation":
+		return "pre-invoke"
 	default:
 		return ""
 	}
@@ -392,6 +469,125 @@ type hookSpecificOutputBody struct {
 // hookAdditionalContextEnvelope carries top-level additionalContext for Pi and opencode hooks.
 type hookAdditionalContextEnvelope struct {
 	AdditionalContext string `json:"additionalContext"`
+}
+
+// agyPreInvocationEnvelope matches Antigravity PreInvocation hook stdout.
+type agyPreInvocationEnvelope struct {
+	InjectSteps []agyInjectStep `json:"injectSteps"`
+}
+
+type agyInjectStep struct {
+	SystemMessage agySystemMessage `json:"systemMessage"`
+}
+
+type agySystemMessage struct {
+	SystemMessage string `json:"systemMessage"`
+}
+
+func writeAgyPreInvocation(w io.Writer, text string) error {
+	return writeCompactJSON(w, agyPreInvocationEnvelope{
+		InjectSteps: []agyInjectStep{{
+			SystemMessage: agySystemMessage{SystemMessage: text},
+		}},
+	})
+}
+
+func agyPendingPath(getenv func(string) string, conversationID string) (string, bool) {
+	id := strings.TrimSpace(conversationID)
+	if id == "" {
+		return "", false
+	}
+	base := ""
+	if getenv != nil {
+		base = strings.TrimSpace(getenv("XDG_RUNTIME_DIR"))
+		if base == "" {
+			base = strings.TrimSpace(getenv("XDG_CACHE_HOME"))
+		}
+	}
+	if base == "" {
+		if dir, err := os.UserCacheDir(); err == nil {
+			base = dir
+		}
+	}
+	if base == "" {
+		return "", false
+	}
+	sum := sha256.Sum256([]byte(id))
+	name := hex.EncodeToString(sum[:16]) + ".txt"
+	return filepath.Join(base, "webtile", "focus", "agy-pending", name), true
+}
+
+func stageAgyPending(getenv func(string) string, conversationID, msg string) error {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return nil
+	}
+	path, ok := agyPendingPath(getenv, conversationID)
+	if !ok {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	combined := msg
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) <= agyPendingTTL {
+		if prevBytes, err := os.ReadFile(path); err == nil { //nolint:gosec // G304: path is a hashed filename under user runtime/cache dir.
+			prev := strings.TrimSpace(string(prevBytes))
+			if prev != "" && !strings.Contains(prev, msg) {
+				combined = capPendingLines(prev+"\n"+msg, hookMaxOutputLines)
+			}
+		}
+	}
+	tmp, err := os.CreateTemp(dir, ".pending-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if _, err := tmp.WriteString(combined); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+func drainAgyPending(getenv func(string) string, conversationID string) string {
+	path, ok := agyPendingPath(getenv, conversationID)
+	if !ok {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	data, readErr := os.ReadFile(path) //nolint:gosec // G304: path is a hashed filename under user runtime/cache dir.
+	_ = os.Remove(path)
+	if readErr != nil || time.Since(info.ModTime()) > agyPendingTTL {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func capPendingLines(text string, maxLines int) string {
+	lines := strings.Split(text, "\n")
+	if len(lines) <= maxLines || maxLines < 2 {
+		return text
+	}
+	return strings.Join(append(lines[:maxLines-1], "... (+more diagnostics)"), "\n")
 }
 
 func writeHookContext(w io.Writer, harness, text string) error {

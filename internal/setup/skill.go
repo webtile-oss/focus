@@ -32,15 +32,18 @@ const skillMaxSize = 1 << 20
 
 // Relative agent skills directories under Home (user scope) or Cwd (project scope).
 var (
-	claudeSkillsDir = filepath.Join(".claude", "skills")
-	codexSkillsDir  = filepath.Join(".codex", "skills")
-	agentsSkillsDir = filepath.Join(".agents", "skills")
-	piSkillsDir     = filepath.Join(".pi", "agent", "skills")
+	claudeSkillsDir    = filepath.Join(".claude", "skills")
+	agySkillsDir       = filepath.Join(".gemini", "config", "skills")
+	codexSkillsDir     = filepath.Join(".codex", "skills")
+	agentsSkillsDir    = filepath.Join(".agents", "skills")
+	piSkillsDir        = filepath.Join(".pi", "agent", "skills")
+	piProjectSkillsDir = filepath.Join(".pi", "skills")
 )
 
 // skillDirSpecs defines the canonical order in which skill directories are planned and displayed.
 var skillDirSpecs = []string{
 	claudeSkillsDir,
+	agySkillsDir,
 	codexSkillsDir,
 	agentsSkillsDir,
 	piSkillsDir,
@@ -48,10 +51,11 @@ var skillDirSpecs = []string{
 
 // skillTarget is one managed SKILL.md destination confined under base.
 type skillTarget struct {
-	label  string
-	base   string
-	relDir string
-	path   string
+	label      string
+	base       string
+	relDir     string
+	path       string
+	createBase bool
 }
 
 // skillFileState describes what setup found at a skill path.
@@ -96,6 +100,38 @@ func (r setupRun) planSkills(tools []setupTool, scope string) []setupPlan {
 	return plans
 }
 
+func (r setupRun) envConfigDir(key string) string {
+	v := strings.TrimSpace(r.env.getenv(key))
+	if v == "" || !filepath.IsAbs(v) {
+		return ""
+	}
+	return v
+}
+
+func (r setupRun) resolveSkillLocation(tool setupTool, scope, defaultBase string) (base, relDir string, createBase bool) {
+	if scope == SkillScopeProject {
+		switch tool.name {
+		case "agy":
+			return defaultBase, agentsSkillsDir, false
+		case "pi":
+			return defaultBase, piProjectSkillsDir, false
+		default:
+			return defaultBase, tool.skillDir, false
+		}
+	}
+	switch tool.name {
+	case "claude":
+		if custom := r.envConfigDir("CLAUDE_CONFIG_DIR"); custom != "" {
+			return custom, "skills", true
+		}
+	case "pi":
+		if custom := r.envConfigDir("PI_CODING_AGENT_DIR"); custom != "" {
+			return custom, "skills", true
+		}
+	}
+	return defaultBase, tool.skillDir, false
+}
+
 // skillTargets resolves the unique skill paths for tools in scope. In user scope, a harness counts
 // only when installed, except during --undo where all selected harnesses are checked for cleanup.
 func (r setupRun) skillTargets(tools []setupTool, scope string) (targets []skillTarget, reason string) {
@@ -109,16 +145,27 @@ func (r setupRun) skillTargets(tools []setupTool, scope string) (targets []skill
 		return nil, "the home directory is unknown"
 	}
 
-	type readers struct{ selected, installed []string }
-	byDir := make(map[string]*readers, len(skillDirSpecs))
-	for _, dir := range skillDirSpecs {
-		byDir[dir] = &readers{}
+	type readers struct {
+		base       string
+		relDir     string
+		createBase bool
+		selected   []string
+		installed  []string
 	}
+	var order []string
+	byKey := make(map[string]*readers, len(skillDirSpecs))
 
 	for _, tool := range tools {
-		rd := byDir[tool.skillDir]
-		if rd == nil {
+		if tool.skillDir == "" {
 			continue
+		}
+		tBase, tRel, createBase := r.resolveSkillLocation(tool, scope, base)
+		key := tBase + "\x00" + tRel
+		rd := byKey[key]
+		if rd == nil {
+			rd = &readers{base: tBase, relDir: tRel, createBase: createBase}
+			byKey[key] = rd
+			order = append(order, key)
 		}
 		name, _, _ := strings.Cut(tool.label, " (")
 		rd.selected = append(rd.selected, name)
@@ -127,8 +174,8 @@ func (r setupRun) skillTargets(tools []setupTool, scope string) (targets []skill
 		}
 	}
 
-	for _, dir := range skillDirSpecs {
-		rd := byDir[dir]
+	for _, key := range order {
+		rd := byKey[key]
 		names := rd.installed
 		if len(names) == 0 && r.undo {
 			names = rd.selected
@@ -137,10 +184,11 @@ func (r setupRun) skillTargets(tools []setupTool, scope string) (targets []skill
 			continue
 		}
 		targets = append(targets, skillTarget{
-			label:  "Agent skill for " + strings.Join(names, ", ") + where,
-			base:   base,
-			relDir: dir,
-			path:   filepath.Join(base, dir, agentskill.Name, agentskill.FileName),
+			label:      "Agent skill for " + strings.Join(names, ", ") + where,
+			base:       rd.base,
+			relDir:     rd.relDir,
+			createBase: rd.createBase,
+			path:       filepath.Join(rd.base, rd.relDir, agentskill.Name, agentskill.FileName),
 		})
 	}
 	if len(targets) == 0 {
@@ -154,7 +202,8 @@ func (r setupRun) userSkillInstalled(tool setupTool) bool {
 	if r.env.Home == "" || tool.skillDir == "" {
 		return false
 	}
-	file, err := readSkillFile(r.env.Home, tool.skillDir)
+	base, relDir, _ := r.resolveSkillLocation(tool, SkillScopeUser, r.env.Home)
+	file, err := readSkillFile(base, relDir)
 	return err == nil && file.state == skillManaged
 }
 
@@ -317,6 +366,13 @@ func skillWriteStep(t skillTarget, data []byte, verb string) setupStep {
 			dirSegments, err := skillDirSegments(t.relDir)
 			if err != nil {
 				return err
+			}
+			if t.createBase {
+				if _, stErr := os.Lstat(t.base); errors.Is(stErr, fs.ErrNotExist) {
+					if mkErr := os.MkdirAll(t.base, 0o700); mkErr != nil {
+						return fmt.Errorf("could not create %s: %w", t.base, mkErr)
+					}
+				}
 			}
 			root, err := os.OpenRoot(t.base)
 			if err != nil {

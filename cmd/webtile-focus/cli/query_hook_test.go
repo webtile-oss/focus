@@ -617,3 +617,87 @@ type nilHoverBackend struct {
 func (nilHoverBackend) Hover(_ context.Context, _ engine.LocationRequest) (*engine.HoverResult, error) {
 	return nil, nil
 }
+
+// TestHookAgyTwoStagePostToPreInvocation verifies the full Antigravity hook lifecycle (FLT-018):
+// PostToolUse stages delta diagnostics and emits {} without clobbering tool output; PreInvocation
+// drains and injects them via injectSteps without connecting to the daemon or LSPs.
+func TestHookAgyTwoStagePostToPreInvocation(t *testing.T) {
+	ws := t.TempDir()
+	rtDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", rtDir)
+
+	fb := &fakeBackend{
+		diagRes: &engine.DiagnosticsResult{
+			Success:   true,
+			Workspace: ws,
+			Status:    engine.StatusFound,
+			Mode:      "delta",
+			Diagnostics: []engine.Diagnostic{{
+				File:        "main.go",
+				Line:        9,
+				Column:      4,
+				Severity:    "error",
+				Code:        "UndeclaredName",
+				Message:     "undeclared name: broken",
+				ContextLine: "    return broken",
+			}},
+			TotalCount: 1,
+		},
+	}
+	withFakeBackend(t, fb)
+
+	convID := "conv-agy-focus-123"
+	// 1. PostToolUse without conversationId skips backend and returns {}.
+	var out, errBuf bytes.Buffer
+	code := Execute(
+		[]string{"hook", "--standalone", "--harness", "agy", "--phase", "post"},
+		strings.NewReader(fmt.Sprintf(`{"hookEventName":"PostToolUse","cwd":%q,"toolCall":{"name":"edit_file","args":{"Path":"main.go"}}}`, ws)),
+		&out, &errBuf,
+	)
+	if code != exitOK || strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("post without convID = (%d, %q, %q), want (0, {}, '')", code, out.String(), errBuf.String())
+	}
+	if fb.diagReq.Workspace != "" {
+		t.Fatalf("expected 0 backend calls without conversationId, got %+v", fb.diagReq)
+	}
+
+	// 2. PostToolUse with conversationId computes delta diagnostics, stages them, and returns {}.
+	out.Reset()
+	errBuf.Reset()
+	postIn := fmt.Sprintf(`{"conversationId":%q,"hookEventName":"PostToolUse","cwd":%q,"toolCall":{"name":"edit_file","args":{"Path":"main.go"}}}`, convID, ws)
+	code = Execute([]string{"hook", "--standalone", "--harness", "agy", "--phase", "post"}, strings.NewReader(postIn), &out, &errBuf)
+	if code != exitOK || strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("post with convID = (%d, %q, %q), want (0, {}, '')", code, out.String(), errBuf.String())
+	}
+
+	// 3. PreInvocation drains staged diagnostics WITHOUT calling the backend (even with a failing backend factory).
+	origLocal := newLocalBackend
+	newLocalBackend = func(_ config.Config, _ *slog.Logger, _ bool) (engine.Backend, func() error, error) {
+		t.Fatal("PreInvocation must not connect to backend/LSP")
+		return nil, nil, nil
+	}
+	t.Cleanup(func() { newLocalBackend = origLocal })
+
+	out.Reset()
+	errBuf.Reset()
+	preInvokeIn := fmt.Sprintf(`{"conversationId":%q,"hookEventName":"PreInvocation","invocationNum":2}`, convID)
+	code = Execute([]string{"hook", "--standalone", "--harness", "agy", "--phase", "pre-invoke"}, strings.NewReader(preInvokeIn), &out, &errBuf)
+	if code != exitOK {
+		t.Fatalf("pre-invoke = %d (%s)", code, errBuf.String())
+	}
+	var env agyPreInvocationEnvelope
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("decode PreInvocation output: %v (%q)", err, out.String())
+	}
+	if len(env.InjectSteps) != 1 || !strings.Contains(env.InjectSteps[0].SystemMessage.SystemMessage, "undeclared name: broken") {
+		t.Fatalf("unexpected PreInvocation injectSteps: %+v", env)
+	}
+
+	// 4. Subsequent PreInvocation is drained and returns {} immediately.
+	out.Reset()
+	errBuf.Reset()
+	code = Execute([]string{"hook", "--standalone", "--harness", "agy", "--phase", "pre-invoke"}, strings.NewReader(preInvokeIn), &out, &errBuf)
+	if code != exitOK || strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("second pre-invoke = (%d, %q), want (0, {})", code, out.String())
+	}
+}

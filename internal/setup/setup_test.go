@@ -128,6 +128,8 @@ func (h *fakeHarnessHost) runCommand(_ context.Context, dir, bin string, args []
 	switch name {
 	case "claude":
 		return h.handleClaude(args, inCwd), nil
+	case "agy":
+		return h.handleAgy(args), nil
 	case "codex":
 		return h.handleCodex(args, inCwd), nil
 	case "grok":
@@ -263,9 +265,30 @@ func (h *fakeHarnessHost) run(opts Options) (code int, stdout, stderr string) {
 	return code, outBuf.String(), errBuf.String()
 }
 
+func (h *fakeHarnessHost) handleAgy(args []string) CommandResult {
+	if slices.Equal(args, []string{"mcp", "list"}) {
+		if h.registered["agy"] {
+			return CommandResult{Stdout: "NAME           TYPE   STATUS   COMMAND/URL\nwebtile-focus  stdio  enabled  webtile-focus mcp\n"}
+		}
+		return CommandResult{Stdout: "No MCP servers configured.\n"}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.registered["agy"] = true
+		return CommandResult{Stdout: `Added MCP server "webtile-focus" (stdio)` + "\n"}
+	}
+	if len(args) >= 2 && args[0] == "mcp" && args[1] == "remove" {
+		if !h.registered["agy"] {
+			return CommandResult{Stderr: `Error: MCP server "webtile-focus" not found` + "\n", ExitCode: 1}
+		}
+		h.registered["agy"] = false
+		return CommandResult{Stdout: `Removed MCP server "webtile-focus"` + "\n"}
+	}
+	return CommandResult{Stderr: "unexpected agy args", ExitCode: 2}
+}
+
 func TestValidHarnesses(t *testing.T) {
 	got := ValidHarnesses()
-	want := []string{"claude", "codex", "grok", "pi", "opencode"}
+	want := []string{"claude", "agy", "codex", "grok", "pi", "opencode"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ValidHarnesses() = %v, want %v", got, want)
 	}
@@ -359,7 +382,7 @@ func TestDryRunAllFiveHarnesses(t *testing.T) {
 		"claude mcp add --scope user webtile-focus -- webtile-focus mcp",
 		"codex mcp add webtile-focus -- webtile-focus mcp",
 		"grok mcp add webtile-focus -- webtile-focus mcp",
-		"pi mcp add webtile-focus -- webtile-focus mcp",
+		`pi mcp add webtile-focus --description "` + piMCPDescription + `" -- webtile-focus mcp`,
 		"opencode mcp add webtile-focus --global -- webtile-focus mcp",
 		filepath.Join(h.home, ".claude", "skills", "webtile-focus", "SKILL.md"),
 		filepath.Join(h.home, ".codex", "skills", "webtile-focus", "SKILL.md"),
@@ -385,9 +408,9 @@ func TestDryRunAllFiveHarnesses(t *testing.T) {
 }
 
 func TestAddAlreadyAddedAndUndoAllFiveHarnesses(t *testing.T) {
-	h := newFakeHarnessHost(t, "claude", "codex", "grok", "pi", "opencode")
+	h := newFakeHarnessHost(t, "claude", "agy", "codex", "grok", "pi", "opencode")
 
-	// 1. Add with --yes across all 5 harnesses.
+	// 1. Add with --yes across all 6 harnesses.
 	code, stdout, stderr := h.run(Options{Yes: true})
 	if code != ExitOK {
 		t.Fatalf("add exit code = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
@@ -398,12 +421,13 @@ func TestAddAlreadyAddedAndUndoAllFiveHarnesses(t *testing.T) {
 		}
 	}
 
-	// Verify exact add command args for all 5 harnesses.
+	// Verify exact add command args for all 6 harnesses.
 	wantAddArgs := map[string][]string{
 		"claude":   {"mcp", "add", "--scope", "user", "webtile-focus", "--", "webtile-focus", "mcp"},
+		"agy":      {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
 		"codex":    {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
 		"grok":     {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
-		"pi":       {"mcp", "add", "webtile-focus", "--", "webtile-focus", "mcp"},
+		"pi":       {"mcp", "add", "webtile-focus", "--description", piMCPDescription, "--", "webtile-focus", "mcp"},
 		"opencode": {"mcp", "add", "webtile-focus", "--global", "--", "webtile-focus", "mcp"},
 	}
 	for bin, wantArgs := range wantAddArgs {
@@ -851,8 +875,8 @@ func TestCheckHarnesses(t *testing.T) {
 	}
 
 	statuses := CheckHarnesses(t.Context(), h.env())
-	if len(statuses) != 5 {
-		t.Fatalf("len(statuses) = %d, want 5", len(statuses))
+	if len(statuses) != 6 {
+		t.Fatalf("len(statuses) = %d, want 6", len(statuses))
 	}
 	byName := make(map[string]HarnessStatus, len(statuses))
 	for _, s := range statuses {

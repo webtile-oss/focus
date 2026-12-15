@@ -370,8 +370,27 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 	anyUnknown := false
 	anySettled := false
 
+	untrustedCount := 0
 	for _, res := range results {
 		if res.fatalErr != nil {
+			if code, ok := ferr.CodeOf(res.fatalErr); ok && code == ferr.CodeWorkspaceUntrusted {
+				untrustedCount++
+			}
+		}
+	}
+
+	for _, res := range results {
+		if res.fatalErr != nil {
+			// In polyglot multi-language calls where only a subset of languages have untrusted
+			// project-local servers, report those languages as per-server status="unknown" (still
+			// blocking execution of untrusted binaries!) so healthy languages still return diagnostics
+			// in the same call (FLT-017). Single-language or all-untrusted calls still return top-level
+			// WORKSPACE_UNTRUSTED.
+			if code, ok := ferr.CodeOf(res.fatalErr); ok && code == ferr.CodeWorkspaceUntrusted && len(langs) > 1 && untrustedCount < len(langs) {
+				servers = append(servers, res.status)
+				anyUnknown = true
+				continue
+			}
 			return nil, res.fatalErr
 		}
 		servers = append(servers, res.status)
@@ -1396,6 +1415,13 @@ func (m *Manager) checkLanguageDiagnostics(
 	if err != nil {
 		if code, ok := ferr.CodeOf(err); ok && code == ferr.CodeWorkspaceUntrusted {
 			res.fatalErr = err
+			res.status = engine.ServerCheckStatus{
+				Language:   language,
+				Server:     spec.Name,
+				Status:     engine.StatusUnknown,
+				DurationMs: time.Since(start).Milliseconds(),
+				Reason:     sanitizePublicError(err, "workspace untrusted for project-local server"),
+			}
 			return res
 		}
 		m.logger.Warn("language server unavailable for diagnostics", "workspace", workspace, "language", language, "err", err)

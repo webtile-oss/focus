@@ -22,6 +22,8 @@ import (
 type setupTool struct {
 	// name is the --harness value that selects this tool.
 	name string
+	// aliases lists additional accepted --harness values that map to this tool.
+	aliases []string
 	// label is the human-readable name printed in setup output.
 	label string
 	// bin is the executable searched on PATH.
@@ -70,6 +72,15 @@ func scopeNote(scope string) string {
 	return setupServerName + " is also in " + scope + " scope, which setup leaves alone"
 }
 
+// matches reports whether name matches t's canonical name or any of its aliases.
+func (t setupTool) matches(name string) bool {
+	return t.name == name || slices.Contains(t.aliases, name)
+}
+
+// piMCPDescription is the one-line server summary registered with Pi so codemode and deferred
+// modes describe webtile-focus on Turn 1 before the server finishes connecting.
+const piMCPDescription = "Local LSP code intelligence (diagnostics, definition, references, hover, symbols) with shared warm daemons."
+
 // setupTools lists all supported harnesses in canonical order.
 var setupTools = []setupTool{
 	{
@@ -89,6 +100,22 @@ var setupTools = []setupTool{
 		next:        "restart Claude Code",
 	},
 	{
+		name:     "agy",
+		aliases:  []string{"antigravity"},
+		label:    "Antigravity (agy)",
+		bin:      "agy",
+		skillDir: agySkillsDir,
+		addArgs: func(command string) []string {
+			return []string{"mcp", "add", setupServerName, "--", command, setupMCPArg}
+		},
+		checkArgs:   []string{"mcp", "list"},
+		present:     agyPresent,
+		listName:    "server list",
+		removeArgs:  []string{"mcp", "remove", setupServerName},
+		missingText: fmt.Sprintf(`MCP server %q not found`, setupServerName),
+		next:        "start a new Antigravity session",
+	},
+	{
 		name:     "codex",
 		label:    "Codex CLI (codex)",
 		bin:      "codex",
@@ -106,6 +133,7 @@ var setupTools = []setupTool{
 	},
 	{
 		name:     "grok",
+		aliases:  []string{"cursor"},
 		label:    "Grok Build (grok)",
 		bin:      "grok",
 		skillDir: agentsSkillsDir,
@@ -125,7 +153,7 @@ var setupTools = []setupTool{
 		bin:      "pi",
 		skillDir: piSkillsDir,
 		addArgs: func(command string) []string {
-			return []string{"mcp", "add", setupServerName, "--", command, setupMCPArg}
+			return []string{"mcp", "add", setupServerName, "--description", piMCPDescription, "--", command, setupMCPArg}
 		},
 		checkArgs:   []string{"mcp", "list", "--json"},
 		present:     piPresent,
@@ -149,6 +177,43 @@ var setupTools = []setupTool{
 		gate:         opencodeGate,
 		next:         "restart opencode",
 	},
+}
+
+// harnessLabel returns the printed label of the harness named name, or name itself when unknown.
+func harnessLabel(name string) string {
+	for _, tool := range setupTools {
+		if tool.name == name {
+			return tool.label
+		}
+	}
+	return name
+}
+
+// piAddArgsWithExposure returns the "pi mcp add" arguments with --description and an optional --exposure mode.
+func piAddArgsWithExposure(command, exposure string) []string {
+	args := []string{"mcp", "add", setupServerName, "--description", piMCPDescription}
+	if exposure != "" {
+		args = append(args, "--exposure", exposure)
+	}
+	return append(args, "--", command, setupMCPArg)
+}
+
+// agyPresent parses "agy mcp list" table output ("NAME TYPE STATUS COMMAND/URL" or "No MCP servers configured.").
+func agyPresent(res CommandResult) (setupPresence, error) {
+	if res.ExitCode != 0 {
+		return setupPresence{}, res.describe("the server list failed")
+	}
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "No MCP servers") || strings.HasPrefix(trimmed, "NAME") {
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		if len(fields) > 0 && fields[0] == setupServerName {
+			return setupPresence{registered: true}, nil
+		}
+	}
+	return setupPresence{}, nil
 }
 
 // defaultRunCommand executes bin with args in dir without a shell, with stdin closed so a CLI
