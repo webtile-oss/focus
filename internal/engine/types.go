@@ -53,16 +53,20 @@ type DiagnosticsRequest struct {
 
 // DiagnosticsResult is the response envelope for diagnostics checks.
 type DiagnosticsResult struct {
-	Success             bool                `json:"success"`
-	Workspace           string              `json:"workspace"`
-	Status              DiagnosticStatus    `json:"status"`
-	Mode                string              `json:"mode"`
-	Diagnostics         []Diagnostic        `json:"diagnostics"`
-	TotalCount          int                 `json:"totalCount"`
-	Truncated           bool                `json:"truncated,omitempty"`
-	FilteredPreExisting int                 `json:"filteredPreExisting,omitempty"`
-	Servers             []ServerCheckStatus `json:"servers"`
-	DurationMs          int64               `json:"durationMs"`
+	Success             bool             `json:"success"`
+	Workspace           string           `json:"workspace"`
+	Status              DiagnosticStatus `json:"status"`
+	Mode                string           `json:"mode"`
+	Diagnostics         []Diagnostic     `json:"diagnostics"`
+	TotalCount          int              `json:"totalCount"`
+	Truncated           bool             `json:"truncated,omitempty"`
+	FilteredPreExisting int              `json:"filteredPreExisting,omitempty"`
+	// CheckedFiles and SkippedFiles are set only when discovery stopped at its limit: the number of files
+	// checked and the (lower bound of the) number of workspace files left unchecked.
+	CheckedFiles int                 `json:"checkedFiles,omitempty"`
+	SkippedFiles int                 `json:"skippedFiles,omitempty"`
+	Servers      []ServerCheckStatus `json:"servers"`
+	DurationMs   int64               `json:"durationMs"`
 }
 
 // Normalize replaces nil wire slices with empty non-nil slices so JSON marshaling emits [] rather than null.

@@ -226,3 +226,26 @@ func TestAppendFallbackPathKeepsExplicitEntriesFirstAndSkipsMissingDirs(t *testi
 		t.Fatalf("no fallback dirs must leave the environment alone, got %v", got)
 	}
 }
+
+func TestDetectWorkspaceLanguagesFindsServicesNestedFourAndSixLevelsDeep(t *testing.T) {
+	ws := t.TempDir()
+	deepGo := filepath.Join(ws, "services", "backend", "billing", "api")
+	deepRust := filepath.Join(ws, "a", "b", "c", "d", "e", "crate")
+	tooDeep := filepath.Join(ws, "1", "2", "3", "4", "5", "6", "7")
+	for _, f := range []string{
+		filepath.Join(deepGo, "invoice.go"),
+		filepath.Join(deepRust, "lib.rs"),
+		filepath.Join(tooDeep, "script.py"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := DetectWorkspaceLanguages(ws)
+	if !slices.Equal(got, []string{"go", "rust"}) {
+		t.Fatalf("DetectWorkspaceLanguages() = %v, want go (depth 4) and rust (depth 6) but not the 7-deep python file", got)
+	}
+}

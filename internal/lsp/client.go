@@ -96,10 +96,12 @@ type openDoc struct {
 	lastUsed   time.Time
 	accessSeq  uint64
 	changedAt  time.Time
-	// awaitVersioned is set after the client closed and reopened the document. Until the server publishes
-	// diagnostics carrying a document version, publishes are ignored because the close of the previous
-	// session clears diagnostics with an unversioned empty notification that is not a verdict.
-	awaitVersioned bool
+	// dropClear is set after the client closed and reopened the document. Closing a document makes servers
+	// clear its diagnostics with an empty notification, which is not a verdict for the reopened document. The
+	// next publish without a document version is that clear and is ignored; a publish that carries a version at
+	// least as new as the reopened document is a real result and ends the wait. Servers that never send the
+	// clear only ever make a check time out as unknown, never clean.
+	dropClear bool
 }
 
 type pushDiagEntry struct {
@@ -370,7 +372,7 @@ func (c *Client) SyncDocument(ctx context.Context, filePath string) (uri string,
 		doc.hash = sum
 		doc.text = newText
 		doc.changedAt = now
-		doc.awaitVersioned = c.reopenOnChange
+		doc.dropClear = c.reopenOnChange
 		c.markPushStaleLocked(uri)
 		langID := doc.languageID
 		c.mu.Unlock()
@@ -473,7 +475,7 @@ func (c *Client) reopenDocument(ctx context.Context, uri string) (int, error) {
 		return 0, nil
 	}
 	doc.version++
-	doc.awaitVersioned = true
+	doc.dropClear = true
 	version, text, langID := doc.version, doc.text, doc.languageID
 	delete(c.pullCache, uri)
 	c.markPushStaleLocked(uri)
@@ -1110,6 +1112,8 @@ func (c *Client) Definition(ctx context.Context, file string, pos Position) ([]L
 	reqCtx, cancel := withDefaultTimeout(ctx, c.cfg.RequestTimeout)
 	defer cancel()
 
+	// Do not resolve through buffers of files deleted or rewritten outside this client.
+	_, _ = c.ReconcileOpenDocs(reqCtx)
 	uri, _, _, _, err := c.SyncDocument(reqCtx, file)
 	if err != nil {
 		return nil, err
@@ -1135,6 +1139,8 @@ func (c *Client) References(ctx context.Context, file string, pos Position, incl
 	reqCtx, cancel := withDefaultTimeout(ctx, c.cfg.RequestTimeout)
 	defer cancel()
 
+	// Do not resolve through buffers of files deleted or rewritten outside this client.
+	_, _ = c.ReconcileOpenDocs(reqCtx)
 	uri, _, _, _, err := c.SyncDocument(reqCtx, file)
 	if err != nil {
 		return nil, err
@@ -1161,6 +1167,8 @@ func (c *Client) Hover(ctx context.Context, file string, pos Position) (*Hover, 
 	reqCtx, cancel := withDefaultTimeout(ctx, c.cfg.RequestTimeout)
 	defer cancel()
 
+	// Do not resolve through buffers of files deleted or rewritten outside this client.
+	_, _ = c.ReconcileOpenDocs(reqCtx)
 	uri, _, _, _, err := c.SyncDocument(reqCtx, file)
 	if err != nil {
 		return nil, err
@@ -1371,12 +1379,12 @@ func (c *Client) handleNotification(method string, params json.RawMessage) {
 			c.mu.Unlock()
 			return
 		}
-		if doc.awaitVersioned {
+		if doc.dropClear {
+			doc.dropClear = false
 			if p.Version == nil {
 				c.mu.Unlock()
 				return
 			}
-			doc.awaitVersioned = false
 		}
 		c.pushState[key] = &pushDiagEntry{
 			diagnostics: slices.Clone(p.Diagnostics),

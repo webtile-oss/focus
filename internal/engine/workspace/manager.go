@@ -35,11 +35,11 @@ const (
 	maxDiagnosticsCap      = 500
 	maxResultsCap          = 500
 	maxTimeoutMs           = 300_000 // 5 minutes; prevents int64 overflow when multiplied by time.Millisecond
-	maxDiscoverFiles       = 64
+	maxDiscoverFiles       = 200
 	maxDiscoverDepth       = 6
 	maxDiscoverEntries     = 4000
-	maxSymbolFallbackFiles = 24
-	maxDocSymCacheEntries  = 256
+	maxSymbolFallbackFiles = 200
+	maxDocSymCacheEntries  = 1024
 	enclosingSymTimeout    = 1500 * time.Millisecond
 	shutdownTimeout        = 3 * time.Second
 )
@@ -91,6 +91,14 @@ type docSymCacheEntry struct {
 	modTime time.Time
 	size    int64
 	symbols []lsp.Symbol
+	usedSeq uint64
+}
+
+// docSymFlight is one in-progress documentSymbol request that concurrent callers for the same file share.
+type docSymFlight struct {
+	done    chan struct{}
+	symbols []lsp.Symbol
+	err     error
 }
 
 type langDiagResult struct {
@@ -115,11 +123,13 @@ type Manager struct {
 	wg        sync.WaitGroup
 	closeOnce sync.Once
 
-	mu          sync.Mutex
-	closed      bool
-	servers     map[serverKey]*serverEntry
-	baselines   map[string]*workspaceBaseline
-	docSymCache map[string]docSymCacheEntry
+	mu            sync.Mutex
+	closed        bool
+	servers       map[serverKey]*serverEntry
+	baselines     map[string]*workspaceBaseline
+	docSymCache   map[string]docSymCacheEntry
+	docSymSeq     uint64
+	docSymFlights map[string]*docSymFlight
 }
 
 // NewManager initializes a Manager with validated configuration, trust store, and
@@ -172,6 +182,7 @@ func NewManager(opts Options) (*Manager, error) {
 		servers:       make(map[serverKey]*serverEntry),
 		baselines:     make(map[string]*workspaceBaseline),
 		docSymCache:   make(map[string]docSymCacheEntry),
+		docSymFlights: make(map[string]*docSymFlight),
 	}
 
 	if cfg.IdleEvict > 0 {
@@ -274,9 +285,17 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 		mode = "all"
 	}
 
-	targetAbs, targetRel, err := m.resolveDiagnosticTargets(reqCtx, ws, req.Files, req.CaptureBaseline, baseline, trusted)
+	targets, err := m.resolveDiagnosticTargets(reqCtx, ws, req.Files, req.CaptureBaseline, baseline, trusted)
 	if err != nil {
 		return nil, err
+	}
+	targetAbs, targetRel := targets.abs, targets.rel
+
+	// An edit can break files it never touched: the other files of the package and the files importing the
+	// edited ones. A baseline and the delta against it cover them as well as the edited files.
+	explicitScope := len(req.Files) > 0 || (!req.CaptureBaseline && baseline != nil)
+	if explicitScope && (req.CaptureBaseline || (mode == "delta" && baseline != nil)) {
+		targetAbs, targetRel = m.withRelatedTargets(reqCtx, ws, targetAbs, targetRel, targets.vanished, trusted)
 	}
 
 	filesByLang := make(map[string][]string)
@@ -402,6 +421,23 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 		allDiags = append(allDiags, res.diags...)
 	}
 
+	checkedFiles, skippedFiles := 0, 0
+	if targets.skipped > 0 {
+		// Discovery stopped at its limit, so a clean verdict would only describe part of the workspace.
+		checkedFiles, skippedFiles = len(targetAbs), targets.skipped
+		note := fmt.Sprintf("checked %d of at least %d workspace files (discovery limit); pass files to check the rest", checkedFiles, checkedFiles+skippedFiles)
+		for i := range servers {
+			switch {
+			case servers[i].Status == engine.StatusClean:
+				servers[i].Status = engine.StatusUnknown
+				servers[i].Reason = note
+				anyUnknown = true
+			case servers[i].Reason == "":
+				servers[i].Reason = note
+			}
+		}
+	}
+
 	// Read current text of all checked files via os.Root for ContextLine + LCS delta.
 	currentTexts := make(map[string]string, len(targetAbs))
 	root, rootErr := os.OpenRoot(ws)
@@ -492,6 +528,8 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 		TotalCount:          totalCount,
 		Truncated:           truncated,
 		FilteredPreExisting: filteredPreExisting,
+		CheckedFiles:        checkedFiles,
+		SkippedFiles:        skippedFiles,
 		Servers:             servers,
 		DurationMs:          time.Since(start).Milliseconds(),
 	}
@@ -737,11 +775,10 @@ func (m *Manager) documentSymbols(ctx context.Context, req engine.SymbolsRequest
 	defer release()
 	m.recordRecentFiles(ws, lang, []string{absFile})
 
-	syms, err := client.DocumentSymbols(reqCtx, absFile)
+	syms, err := m.documentSymbolsFor(reqCtx, client, absFile)
 	if err != nil {
 		return nil, err
 	}
-	m.putDocSymCache(absFile, syms)
 
 	hits := make([]engine.SymbolHit, 0, len(syms))
 	for _, s := range syms {
@@ -834,7 +871,8 @@ func (m *Manager) workspaceSymbols(ctx context.Context, req engine.SymbolsReques
 		indexingIncomplete = indexingIncomplete || client.IsIndexing()
 
 		wsSyms, wsErr := client.WorkspaceSymbols(reqCtx, query)
-		if wsErr == nil && len(wsSyms) > 0 {
+		lspHit := wsErr == nil && len(wsSyms) > 0
+		if lspHit {
 			fromWorkspaceLSP = true
 			for _, s := range wsSyms {
 				absPath, pathErr := lsp.URIToPath(s.URI)
@@ -846,14 +884,24 @@ func (m *Manager) workspaceSymbols(ctx context.Context, req engine.SymbolsReques
 					hit:     lspSymbolToHit(dispCache.display(absPath), s),
 				})
 			}
-		} else {
-			fallbackFiles := m.symbolFallbackFiles(reqCtx, ws, lang, trusted)
+		}
+		// A server that has not loaded the project yet (typescript, pyright) answers workspace/symbol with
+		// nothing or with an incidental hit, so the outline of every candidate file is read as well whenever the
+		// server found nothing or a ranking step needs the whole candidate set.
+		if !lspHit || m.scorer != nil {
+			fallbackFiles, capped := m.symbolFallbackFiles(reqCtx, ws, lang, trusted)
+			if capped {
+				indexingIncomplete = true
+			}
 			for _, f := range fallbackFiles {
-				docSyms, docErr := client.DocumentSymbols(reqCtx, f)
+				if reqCtx.Err() != nil {
+					indexingIncomplete = true
+					break
+				}
+				docSyms, docErr := m.documentSymbolsFor(reqCtx, client, f)
 				if docErr != nil {
 					continue
 				}
-				m.putDocSymCache(f, docSyms)
 				disp := dispCache.display(f)
 				for _, s := range docSyms {
 					rawCandidates = append(rawCandidates, rawCandidate{
@@ -1494,6 +1542,16 @@ func (m *Manager) checkLanguageDiagnostics(
 	return res
 }
 
+// diagnosticTargets is the set of files a diagnostics call checks.
+type diagnosticTargets struct {
+	abs, rel []string
+	// vanished lists source files recorded in the baseline that no longer exist. They are not checked, but the
+	// files that depended on them are.
+	vanished []string
+	// skipped counts the workspace files left unchecked because discovery stopped at its limit (a lower bound).
+	skipped int
+}
+
 func (m *Manager) resolveDiagnosticTargets(
 	ctx context.Context,
 	workspace string,
@@ -1501,7 +1559,7 @@ func (m *Manager) resolveDiagnosticTargets(
 	captureBaseline bool,
 	baseline *workspaceBaseline,
 	trusted bool,
-) ([]string, []string, error) {
+) (diagnosticTargets, error) {
 	if len(requested) > 0 {
 		absList := make([]string, 0, len(requested))
 		relList := make([]string, 0, len(requested))
@@ -1509,7 +1567,7 @@ func (m *Manager) resolveDiagnosticTargets(
 		for _, raw := range requested {
 			absPath, relPath, err := ResolveFile(workspace, raw)
 			if err != nil {
-				return nil, nil, err
+				return diagnosticTargets{}, err
 			}
 			if _, dup := seen[absPath]; dup {
 				continue
@@ -1518,50 +1576,113 @@ func (m *Manager) resolveDiagnosticTargets(
 			absList = append(absList, absPath)
 			relList = append(relList, relPath)
 		}
-		return absList, relList, nil
+		return diagnosticTargets{abs: absList, rel: relList}, nil
 	}
 
 	// Empty req.Files with an existing baseline: diff working tree to discover modified files.
 	if !captureBaseline && baseline != nil && baseline.snap != nil {
+		var vanished []string
 		currentSnap, snapErr := snapshot.CaptureWithOptions(ctx, workspace, nil, snapshot.CaptureOptions{Trusted: trusted})
 		if snapErr != nil {
 			if ctx.Err() != nil {
-				return nil, nil, ctx.Err()
+				return diagnosticTargets{}, ctx.Err()
 			}
 			m.logger.Warn("capture workspace snapshot for delta diff failed", "workspace", workspace, "err", snapErr)
 		} else {
 			changedRels, diffErr := snapshot.DiffChangedFiles(ctx, baseline.snap, currentSnap)
 			if diffErr != nil {
 				if ctx.Err() != nil {
-					return nil, nil, ctx.Err()
+					return diagnosticTargets{}, ctx.Err()
 				}
 				m.logger.Warn("diff workspace snapshot failed", "workspace", workspace, "err", diffErr)
 			} else if len(changedRels) > 0 {
+				vanished = vanishedSourceFiles(workspace, changedRels)
 				absList, relList := m.filterExistingLanguageFiles(ctx, workspace, changedRels, trusted)
 				if len(absList) > 0 {
-					return absList, relList, nil
+					return diagnosticTargets{abs: absList, rel: relList, vanished: vanished}, nil
 				}
 			}
 		}
 		if len(baseline.files) > 0 {
 			absList, relList := m.filterExistingLanguageFiles(ctx, workspace, baseline.files, trusted)
 			if len(absList) > 0 {
-				return absList, relList, nil
+				return diagnosticTargets{abs: absList, rel: relList, vanished: vanished}, nil
 			}
 		}
-		return nil, nil, nil
+		return diagnosticTargets{vanished: vanished}, nil
 	}
 
 	// CaptureBaseline with empty Files, or no baseline yet: inspect recent/open + discovered workspace files.
 	candidates := m.recentWorkspaceFiles(workspace)
-	discovered := discoverWorkspaceFiles(ctx, workspace, "", maxDiscoverFiles, trusted)
+	discovered := discoverWorkspaceFiles(ctx, workspace, "", maxDiscoverFiles+1, trusted)
 	candidates = append(candidates, discovered...)
 	absList, relList := m.filterExistingLanguageFiles(ctx, workspace, candidates, trusted)
+	skipped := 0
 	if len(absList) > maxDiscoverFiles {
+		skipped = len(absList) - maxDiscoverFiles
 		absList = absList[:maxDiscoverFiles]
 		relList = relList[:maxDiscoverFiles]
 	}
-	return absList, relList, nil
+	return diagnosticTargets{abs: absList, rel: relList, skipped: skipped}, nil
+}
+
+// vanishedSourceFiles returns the absolute paths of changed workspace-relative paths that are supported source
+// files and no longer exist.
+func vanishedSourceFiles(workspace string, changedRels []string) []string {
+	var out []string
+	for _, rel := range changedRels {
+		if _, ok := lsp.LanguageForFile(rel); !ok {
+			continue
+		}
+		abs := filepath.Join(workspace, filepath.FromSlash(rel))
+		if _, err := os.Lstat(abs); errors.Is(err, fs.ErrNotExist) {
+			out = append(out, abs)
+		}
+	}
+	return out
+}
+
+// withRelatedTargets adds, for every language among the targets, the files an edit of the targets can break
+// (see relatedFiles). vanished files seed the search like edited ones, so a deleted file still brings in its
+// neighbours and importers.
+func (m *Manager) withRelatedTargets(
+	ctx context.Context,
+	workspace string,
+	absList, relList, vanished []string,
+	trusted bool,
+) ([]string, []string) {
+	seedsByLang := make(map[string][]string)
+	for _, p := range slices.Concat(absList, vanished) {
+		if lang, ok := lsp.LanguageForFile(p); ok {
+			seedsByLang[lang] = append(seedsByLang[lang], p)
+		}
+	}
+	langs := make([]string, 0, len(seedsByLang))
+	for lang := range seedsByLang {
+		langs = append(langs, lang)
+	}
+	slices.Sort(langs)
+
+	seen := make(map[string]struct{}, len(absList))
+	for _, p := range absList {
+		seen[p] = struct{}{}
+	}
+	outAbs, outRel := slices.Clone(absList), slices.Clone(relList)
+	for _, lang := range langs {
+		for _, p := range m.relatedFiles(ctx, workspace, lang, seedsByLang[lang], trusted) {
+			absPath, relPath, err := ResolveFile(workspace, p)
+			if err != nil {
+				continue
+			}
+			if _, dup := seen[absPath]; dup {
+				continue
+			}
+			seen[absPath] = struct{}{}
+			outAbs = append(outAbs, absPath)
+			outRel = append(outRel, relPath)
+		}
+	}
+	return outAbs, outRel
 }
 
 func (m *Manager) filterExistingLanguageFiles(ctx context.Context, workspace string, rawPaths []string, trusted bool) ([]string, []string) {
@@ -1724,19 +1845,14 @@ func (m *Manager) enclosingSymbol(
 
 	syms, cached := reqCache[absPath]
 	if !cached {
-		var hit bool
-		syms, hit = m.getDocSymCache(absPath)
-		if !hit {
-			symCtx, cancel := context.WithTimeout(ctx, enclosingSymTimeout)
-			fetched, err := client.DocumentSymbols(symCtx, absPath)
-			cancel()
-			if err != nil {
-				reqCache[absPath] = nil
-				return ""
-			}
-			m.putDocSymCache(absPath, fetched)
-			syms = fetched
+		symCtx, cancel := context.WithTimeout(ctx, enclosingSymTimeout)
+		fetched, err := m.documentSymbolsFor(symCtx, client, absPath)
+		cancel()
+		if err != nil {
+			reqCache[absPath] = nil
+			return ""
 		}
+		syms = fetched
 		reqCache[absPath] = syms
 	}
 	return findEnclosingSymbol(syms, pos)
@@ -1753,6 +1869,9 @@ func (m *Manager) getDocSymCache(absPath string) ([]lsp.Symbol, bool) {
 	if !ok || !entry.modTime.Equal(info.ModTime()) || entry.size != info.Size() {
 		return nil, false
 	}
+	m.docSymSeq++
+	entry.usedSeq = m.docSymSeq
+	m.docSymCache[absPath] = entry
 	return entry.symbols, true
 }
 
@@ -1763,13 +1882,69 @@ func (m *Manager) putDocSymCache(absPath string, syms []lsp.Symbol) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.docSymCache) >= maxDocSymCacheEntries {
-		clear(m.docSymCache)
+	if _, replacing := m.docSymCache[absPath]; !replacing && len(m.docSymCache) >= maxDocSymCacheEntries {
+		var oldest string
+		var oldestSeq uint64
+		first := true
+		for k, e := range m.docSymCache {
+			if first || e.usedSeq < oldestSeq {
+				oldest, oldestSeq, first = k, e.usedSeq, false
+			}
+		}
+		delete(m.docSymCache, oldest)
 	}
+	m.docSymSeq++
 	m.docSymCache[absPath] = docSymCacheEntry{
 		modTime: info.ModTime(),
 		size:    info.Size(),
 		symbols: slices.Clone(syms),
+		usedSeq: m.docSymSeq,
+	}
+}
+
+// documentSymbolsFor returns the outline of absPath from the cache when the file is unchanged, and otherwise asks
+// the language server once: concurrent callers for the same file wait for the one in-flight request instead of
+// each issuing their own.
+func (m *Manager) documentSymbolsFor(ctx context.Context, client *lsp.Client, absPath string) ([]lsp.Symbol, error) {
+	for {
+		if syms, ok := m.getDocSymCache(absPath); ok {
+			return syms, nil
+		}
+
+		m.mu.Lock()
+		flight, inFlight := m.docSymFlights[absPath]
+		if !inFlight {
+			flight = &docSymFlight{done: make(chan struct{})}
+			m.docSymFlights[absPath] = flight
+		}
+		m.mu.Unlock()
+
+		if inFlight {
+			select {
+			case <-flight.done:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			if flight.err == nil {
+				return flight.symbols, nil
+			}
+			if ctx.Err() == nil && (errors.Is(flight.err, context.Canceled) || errors.Is(flight.err, context.DeadlineExceeded)) {
+				// The caller that led the request ran out of time; this caller still has budget, so retry.
+				continue
+			}
+			return nil, flight.err
+		}
+
+		syms, err := client.DocumentSymbols(ctx, absPath)
+		if err == nil {
+			m.putDocSymCache(absPath, syms)
+		}
+		flight.symbols, flight.err = syms, err
+		m.mu.Lock()
+		delete(m.docSymFlights, absPath)
+		m.mu.Unlock()
+		close(flight.done)
+		return syms, err
 	}
 }
 
@@ -1940,7 +2115,10 @@ func (m *Manager) workspaceLanguages(workspace string) []string {
 	return out
 }
 
-func (m *Manager) symbolFallbackFiles(ctx context.Context, workspace, language string, trusted bool) []string {
+// symbolFallbackFiles lists the files whose outlines are read to answer a workspace symbol query for language:
+// recently used files first, then files changed since the baseline, then every other file of the language found
+// in the workspace. capped is true when more files exist than maxSymbolFallbackFiles.
+func (m *Manager) symbolFallbackFiles(ctx context.Context, workspace, language string, trusted bool) (files []string, capped bool) {
 	var candidates []string
 	seen := make(map[string]struct{})
 	add := func(p string) {
@@ -2004,16 +2182,16 @@ func (m *Manager) symbolFallbackFiles(ctx context.Context, workspace, language s
 		add(f)
 	}
 
-	if len(candidates) == 0 {
-		for _, f := range discoverWorkspaceFiles(ctx, workspace, language, maxSymbolFallbackFiles, trusted) {
-			add(f)
-		}
+	// Always add the rest of the workspace: files touched recently are only a small, biased part of it.
+	for _, f := range discoverWorkspaceFiles(ctx, workspace, language, maxSymbolFallbackFiles+1, trusted) {
+		add(f)
 	}
 
 	if len(candidates) > maxSymbolFallbackFiles {
 		candidates = candidates[:maxSymbolFallbackFiles]
+		capped = true
 	}
-	return candidates
+	return candidates, capped
 }
 
 func discoverWorkspaceFiles(ctx context.Context, workspace, onlyLanguage string, limit int, trusted bool) []string {
@@ -2047,7 +2225,7 @@ func discoverWorkspaceFiles(ctx context.Context, workspace, onlyLanguage string,
 				return filepath.SkipDir
 			}
 			rel, err := filepath.Rel(rootClean, p)
-			if err == nil && strings.Count(rel, string(filepath.Separator))+1 >= maxDiscoverDepth {
+			if err == nil && strings.Count(rel, string(filepath.Separator))+1 > maxDiscoverDepth {
 				return filepath.SkipDir
 			}
 			return nil

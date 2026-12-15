@@ -350,13 +350,23 @@ func TestClientGoplsBarrierNeverReportsCleanWhenServerCrashesOrPublishesLate(t *
 }
 
 // quietCleanServer models typescript-language-server 6.x: opening a document publishes its diagnostics, closing
-// one clears them with an unversioned empty notification, and an edit that leaves a clean file clean publishes
-// nothing at all.
-func quietCleanServer(s *fakeLSPServer) {
+// one clears them with an empty notification, and an edit that leaves a clean file clean publishes nothing at
+// all. Like the real server it never sets a document version on what it publishes when versioned is false.
+func quietCleanServer(versioned bool) func(*fakeLSPServer) {
+	return func(s *fakeLSPServer) { quietCleanBehaviour(s, versioned) }
+}
+
+func quietCleanBehaviour(s *fakeLSPServer, versioned bool) {
 	var mu sync.Mutex
 	last := map[string]int{}
+	versionOf := func(v int) *int {
+		if !versioned {
+			return nil
+		}
+		return &v
+	}
 	s.onDidOpen = func(p DidOpenTextDocumentParams, srv *fakeLSPServer) {
-		ver := p.TextDocument.Version
+		ver := versionOf(p.TextDocument.Version)
 		var diags []Diagnostic
 		if strings.Contains(p.TextDocument.Text, "BAD") {
 			diags = errorFor("type error")
@@ -366,7 +376,7 @@ func quietCleanServer(s *fakeLSPServer) {
 		mu.Unlock()
 		// The analysis result arrives after the close notification cleared the diagnostics.
 		time.Sleep(40 * time.Millisecond)
-		publishFor(srv, p.TextDocument.URI, &ver, diags)
+		publishFor(srv, p.TextDocument.URI, ver, diags)
 	}
 	s.onDidClose = func(p DidCloseTextDocumentParams, srv *fakeLSPServer) {
 		publishFor(srv, p.TextDocument.URI, nil, nil)
@@ -384,22 +394,31 @@ func quietCleanServer(s *fakeLSPServer) {
 		if prev == 0 && n == 0 {
 			return
 		}
-		ver := p.TextDocument.Version
 		var diags []Diagnostic
 		if n > 0 {
 			diags = errorFor("type error")
 		}
-		publishFor(srv, p.TextDocument.URI, &ver, diags)
+		publishFor(srv, p.TextDocument.URI, versionOf(p.TextDocument.Version), diags)
 	}
 }
 
 func TestClientReopenOnChangeSettlesCleanToCleanEdits(t *testing.T) {
+	for _, versioned := range []bool{false, true} {
+		name := "unversioned publishes"
+		if versioned {
+			name = "versioned publishes"
+		}
+		t.Run(name, func(t *testing.T) { testReopenOnChangeSettlesCleanToCleanEdits(t, versioned) })
+	}
+}
+
+func testReopenOnChangeSettlesCleanToCleanEdits(t *testing.T, versioned bool) {
 	ws := t.TempDir()
 	file := writeTempFile(t, ws, "a.ts", "export const a = 1;\n")
 	cfg := config.Default()
 	cfg.PushDebounce = 5 * time.Millisecond
 
-	client, _ := startFakeLSP(t, quietCleanServer, ClientOptions{
+	client, _ := startFakeLSP(t, quietCleanServer(versioned), ClientOptions{
 		Workspace: ws, Language: "typescript", ServerName: "typescript-language-server", Settle: SettlePush,
 		Config: cfg, ReopenOnChange: true,
 	})
@@ -431,7 +450,7 @@ func TestClientWithoutReopenOnChangeStaysUnknownWhenServerStaysSilent(t *testing
 	file := writeTempFile(t, ws, "a.ts", "export const a = 1;\n")
 	cfg := config.Default()
 	cfg.PushDebounce = 5 * time.Millisecond
-	client, _ := startFakeLSP(t, quietCleanServer, ClientOptions{
+	client, _ := startFakeLSP(t, quietCleanServer(false), ClientOptions{
 		Workspace: ws, Language: "typescript", ServerName: "typescript-language-server", Settle: SettlePush, Config: cfg,
 	})
 	ctx := t.Context()
@@ -475,4 +494,33 @@ func ferrAs(err error, target **ferr.Error) bool {
 		*target = fe
 	}
 	return ok
+}
+
+func TestClientNavigationDoesNotResolveThroughDeletedBuffers(t *testing.T) {
+	ws := t.TempDir()
+	keep := writeTempFile(t, ws, "keep.go", "package p\nvar a = 1\n")
+	gone := writeTempFile(t, ws, "gone.go", "package p\nvar b = 2\n")
+	client, srv := startFakeLSP(t, nil, ClientOptions{
+		Workspace: ws, Language: "go", ServerName: "fake-gopls", Settle: SettlePush, Config: config.Default(),
+	})
+	ctx := t.Context()
+	for _, f := range []string{keep, gone} {
+		if _, _, _, _, err := client.SyncDocument(ctx, f); err != nil {
+			t.Fatalf("SyncDocument(%s): %v", f, err)
+		}
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Definition(ctx, keep, Position{Line: 1, Character: 4}); err != nil {
+		t.Fatalf("Definition: %v", err)
+	}
+	waitFor(t, "the deleted buffer to be closed on the server", func() bool {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return slices.Contains(srv.closedURIs, PathToURI(gone))
+	})
+	if client.OpenDocCount() != 1 {
+		t.Fatalf("OpenDocCount() = %d, want 1 after the deleted buffer was dropped", client.OpenDocCount())
+	}
 }

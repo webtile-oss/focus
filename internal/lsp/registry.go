@@ -315,8 +315,8 @@ func DetectWorkspaceLanguages(workspace string) []string {
 	}
 
 	const (
-		maxDepth   = 3
-		maxEntries = 2000
+		maxDepth   = 6
+		maxEntries = 10000
 	)
 	visited := 0
 	rootClean := filepath.Clean(workspace)
@@ -337,7 +337,7 @@ func DetectWorkspaceLanguages(workspace string) []string {
 				return filepath.SkipDir
 			}
 			rel, err := filepath.Rel(rootClean, p)
-			if err == nil && strings.Count(rel, string(filepath.Separator))+1 >= maxDepth {
+			if err == nil && strings.Count(rel, string(filepath.Separator))+1 > maxDepth {
 				return filepath.SkipDir
 			}
 			return nil
