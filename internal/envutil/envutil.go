@@ -30,6 +30,13 @@ var blockedGitVars = map[string]struct{}{
 	"GIT_TERMINAL_PROMPT":              {},
 }
 
+// namedThirdPartySecrets lists credential variables that do not follow the *_API_KEY naming convention
+// but must never reach a language server child process.
+var namedThirdPartySecrets = map[string]struct{}{
+	"HF_TOKEN":               {},
+	"HUGGING_FACE_HUB_TOKEN": {},
+}
+
 // CleanChildEnv returns a copy of environ with all WEBTILE_* variables removed
 // (case-insensitive on the variable name).
 func CleanChildEnv(environ []string) []string {
@@ -41,6 +48,21 @@ func CleanChildEnv(environ []string) []string {
 			continue
 		}
 		if hasWebtilePrefix(key) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// CleanLanguageServerEnv returns a copy of environ for a language server child process: all WEBTILE_*
+// variables and every third-party service credential (*_API_KEY, *_API_TOKEN, and a few well-known token
+// variables) are removed case-insensitively. Language servers analyse source code and never need them.
+func CleanLanguageServerEnv(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, kv := range CleanChildEnv(environ) {
+		key, _, hasEq := strings.Cut(kv, "=")
+		if hasEq && isThirdPartySecret(strings.ToUpper(key)) {
 			continue
 		}
 		out = append(out, kv)
@@ -88,6 +110,13 @@ func SafeGitArgs(args ...string) []string {
 
 func hasWebtilePrefix(key string) bool {
 	return len(key) >= len(webtilePrefix) && strings.EqualFold(key[:len(webtilePrefix)], webtilePrefix)
+}
+
+func isThirdPartySecret(upperKey string) bool {
+	if _, named := namedThirdPartySecrets[upperKey]; named {
+		return true
+	}
+	return strings.HasSuffix(upperKey, "_API_KEY") || strings.HasSuffix(upperKey, "_API_TOKEN")
 }
 
 func isBlockedGitVar(upperKey string) bool {

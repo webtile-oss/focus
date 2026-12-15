@@ -426,7 +426,7 @@ func ResolveBinary(
 // CleanChildEnv returns a copy of environ with all WEBTILE_* variables
 // stripped case-insensitively before spawning child processes.
 func CleanChildEnv(environ []string) []string {
-	return envutil.CleanChildEnv(environ)
+	return envutil.CleanLanguageServerEnv(environ)
 }
 
 func buildResolvedServer(

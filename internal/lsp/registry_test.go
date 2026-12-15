@@ -179,6 +179,30 @@ func TestDetectWorkspaceLanguages(t *testing.T) {
 	}
 }
 
+func TestCleanChildEnvStripsThirdPartyAPIKeys(t *testing.T) {
+	in := []string{
+		"PATH=/usr/bin:/bin",
+		"ACME_API_KEY=secret",
+		"jina_api_key=lower",
+		"SEARCH_SERVICE_API_TOKEN=secret",
+		"HF_TOKEN=secret",
+		"hugging_face_hub_token=secret",
+		"API_KEYBOARD_LAYOUT=us",
+		"GITHUB_TOKEN=needed-for-private-modules",
+		"HOME=/home/example",
+	}
+	got := CleanChildEnv(in)
+	want := []string{
+		"PATH=/usr/bin:/bin",
+		"API_KEYBOARD_LAYOUT=us",
+		"GITHUB_TOKEN=needed-for-private-modules",
+		"HOME=/home/example",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("CleanChildEnv() = %v, want %v", got, want)
+	}
+}
+
 func TestCleanChildEnv(t *testing.T) {
 	in := []string{
 		"PATH=/usr/bin:/bin",

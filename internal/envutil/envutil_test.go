@@ -27,6 +27,42 @@ func TestCleanChildEnv(t *testing.T) {
 	}
 }
 
+func TestCleanLanguageServerEnvStripsServiceCredentials(t *testing.T) {
+	t.Parallel()
+
+	in := []string{
+		"PATH=/usr/bin",
+		"WEBTILE_FOCUS_AUTH_TOKEN=secret",
+		"ACME_API_KEY=secret",
+		"voyage_api_key=secret",
+		"SERVICE_API_TOKEN=secret",
+		"HF_TOKEN=secret",
+		"HUGGING_FACE_HUB_TOKEN=secret",
+		"GOFLAGS=-mod=mod",
+		"MONKEY_API_KEYS=not-a-suffix-match",
+	}
+	got := CleanLanguageServerEnv(in)
+	want := []string{
+		"PATH=/usr/bin",
+		"GOFLAGS=-mod=mod",
+		"MONKEY_API_KEYS=not-a-suffix-match",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("CleanLanguageServerEnv() = %v, want %v", got, want)
+	}
+}
+
+func TestCleanChildEnvKeepsServiceCredentials(t *testing.T) {
+	t.Parallel()
+
+	// Setup runs harness CLIs that may legitimately authenticate with their own service keys.
+	in := []string{"ACME_API_KEY=keep", "WEBTILE_X=drop"}
+	got := CleanChildEnv(in)
+	if !slices.Equal(got, []string{"ACME_API_KEY=keep"}) {
+		t.Fatalf("CleanChildEnv() = %v, want only ACME_API_KEY", got)
+	}
+}
+
 func TestSanitizeGitEnv(t *testing.T) {
 	t.Parallel()
 
