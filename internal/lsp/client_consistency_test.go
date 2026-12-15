@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -217,9 +218,9 @@ func TestClientDeletedFileIsNotKeptAliveByAPhantomBuffer(t *testing.T) {
 					s.mu.Unlock()
 					publishFor(s, uri, &ver, symbolAwareDiagnostics(s, uri))
 				}
-				s.onDidOpen = func(p DidOpenTextDocumentParams, srv *fakeLSPServer) { publish(p.TextDocument.URI) }
-				s.onDidChange = func(p DidChangeTextDocumentParams, srv *fakeLSPServer) { publish(p.TextDocument.URI) }
-				s.onExecuteCommand = func(p ExecuteCommandParams, srv *fakeLSPServer) (any, *RPCError, time.Duration) {
+				s.onDidOpen = func(p DidOpenTextDocumentParams, _ *fakeLSPServer) { publish(p.TextDocument.URI) }
+				s.onDidChange = func(p DidChangeTextDocumentParams, _ *fakeLSPServer) { publish(p.TextDocument.URI) }
+				s.onExecuteCommand = func(p ExecuteCommandParams, _ *fakeLSPServer) (any, *RPCError, time.Duration) {
 					args, _ := p.Arguments[0].(map[string]any)
 					uris, _ := args["Files"].([]any)
 					for _, u := range uris {
@@ -267,8 +268,8 @@ func TestClientExternallyEditedDependencyInvalidatesCachedVerdict(t *testing.T) 
 			s.mu.Unlock()
 			publishFor(s, uri, &ver, symbolAwareDiagnostics(s, uri))
 		}
-		s.onDidOpen = func(p DidOpenTextDocumentParams, srv *fakeLSPServer) { publish(p.TextDocument.URI) }
-		s.onDidChange = func(p DidChangeTextDocumentParams, srv *fakeLSPServer) { publish(p.TextDocument.URI) }
+		s.onDidOpen = func(p DidOpenTextDocumentParams, _ *fakeLSPServer) { publish(p.TextDocument.URI) }
+		s.onDidChange = func(p DidChangeTextDocumentParams, _ *fakeLSPServer) { publish(p.TextDocument.URI) }
 	}, ClientOptions{Workspace: ws, Language: "python", ServerName: "fake-pyright", Settle: SettlePush, Config: cfg})
 
 	ctx := t.Context()
@@ -296,7 +297,7 @@ func TestClientGoplsBarrierNeverReportsCleanWhenServerCrashesOrPublishesLate(t *
 		file := writeTempFile(t, ws, "main.go", "package main\nfunc main() { broken }\n")
 		client, _ := startFakeLSP(t, func(s *fakeLSPServer) {
 			s.serverCaps = ServerCapabilities{ExecuteCommandProvider: &ExecuteCommandOptions{Commands: []string{"gopls.diagnose_files"}}}
-			s.onExecuteCommand = func(p ExecuteCommandParams, srv *fakeLSPServer) (any, *RPCError, time.Duration) {
+			s.onExecuteCommand = func(_ ExecuteCommandParams, srv *fakeLSPServer) (any, *RPCError, time.Duration) {
 				behave(srv, PathToURI(file))
 				return nil, nil, 0
 			}
@@ -322,7 +323,7 @@ func TestClientGoplsBarrierNeverReportsCleanWhenServerCrashesOrPublishesLate(t *
 	})
 
 	t.Run("crash after the command answers is unknown", func(t *testing.T) {
-		client, file := newClient(t, func(srv *fakeLSPServer, uri string) {
+		client, file := newClient(t, func(srv *fakeLSPServer, _ string) {
 			go func() {
 				time.Sleep(20 * time.Millisecond)
 				_ = srv.w.Close()
@@ -413,6 +414,7 @@ func TestClientReopenOnChangeSettlesCleanToCleanEdits(t *testing.T) {
 }
 
 func testReopenOnChangeSettlesCleanToCleanEdits(t *testing.T, versioned bool) {
+	t.Helper()
 	ws := t.TempDir()
 	file := writeTempFile(t, ws, "a.ts", "export const a = 1;\n")
 	cfg := config.Default()
@@ -467,8 +469,8 @@ func TestClientWithoutReopenOnChangeStaysUnknownWhenServerStaysSilent(t *testing
 func TestWithStartupStderrKeepsServerOutputInErrorMessage(t *testing.T) {
 	base := ferr.New(ferr.CodeLSPProtocol, "lsp initialize failed")
 	err := withStartupStderr(base, "error: Unknown binary 'rust-analyzer' in official toolchain\x1b[0m\x00\nhelp: run `rustup component add rust-analyzer`\n")
-	var fe *ferr.Error
-	if !ferrAs(err, &fe) {
+	fe, ok := errors.AsType[*ferr.Error](err)
+	if !ok {
 		t.Fatalf("error %v is not a ferr.Error", err)
 	}
 	want := "lsp initialize failed: error: Unknown binary 'rust-analyzer' in official toolchain [0m help: run `rustup component add rust-analyzer`"
@@ -478,22 +480,14 @@ func TestWithStartupStderrKeepsServerOutputInErrorMessage(t *testing.T) {
 	if fe.Code != ferr.CodeLSPProtocol {
 		t.Fatalf("code = %q, want %q", fe.Code, ferr.CodeLSPProtocol)
 	}
-	if got := withStartupStderr(base, "  \n"); got != base {
+	if got := withStartupStderr(base, "  \n"); !errors.Is(got, base) {
 		t.Fatalf("blank stderr must return the original error, got %v", got)
 	}
 	long := withStartupStderr(base, strings.Repeat("é", 600))
-	var longFE *ferr.Error
-	if !ferrAs(long, &longFE) || len(longFE.Message) > 300 {
-		t.Fatalf("stderr tail is not bounded: %d bytes", len(longFE.Message))
+	longFE, ok := errors.AsType[*ferr.Error](long)
+	if !ok || len(longFE.Message) > 300 {
+		t.Fatalf("stderr tail is not bounded: %v", long)
 	}
-}
-
-func ferrAs(err error, target **ferr.Error) bool {
-	fe, ok := err.(*ferr.Error)
-	if ok {
-		*target = fe
-	}
-	return ok
 }
 
 func TestClientNavigationDoesNotResolveThroughDeletedBuffers(t *testing.T) {

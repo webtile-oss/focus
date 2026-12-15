@@ -74,7 +74,7 @@ func TestResolveBinaryTrustGatingAndFallback(t *testing.T) {
 	}
 
 	// Untrusted workspace with ONLY project-local binary -> WORKSPACE_UNTRUSTED.
-	res, err := ResolveBinary(tsSpec, ws, false, managedDir, noPath)
+	res, err := ResolveBinary(t.Context(), tsSpec, ws, false, managedDir, noPath)
 	if code, ok := ferr.CodeOf(err); !ok || code != ferr.CodeWorkspaceUntrusted {
 		t.Fatalf("untrusted local-only err = %v (code %q), want WORKSPACE_UNTRUSTED", err, code)
 	}
@@ -91,7 +91,7 @@ func TestResolveBinaryTrustGatingAndFallback(t *testing.T) {
 		}
 		return "", errors.New("not found")
 	}
-	res, err = ResolveBinary(tsSpec, ws, false, managedDir, withPathTSLS)
+	res, err = ResolveBinary(t.Context(), tsSpec, ws, false, managedDir, withPathTSLS)
 	if err != nil {
 		t.Fatalf("untrusted fallback to PATH error: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestResolveBinaryTrustGatingAndFallback(t *testing.T) {
 	// Trusted workspace prefers project-local binary over managed and PATH.
 	managedTsgo := filepath.Join(managedDir, "tsgo")
 	createExecutable(t, managedTsgo)
-	res, err = ResolveBinary(tsSpec, ws, true, managedDir, withPathTSLS)
+	res, err = ResolveBinary(t.Context(), tsSpec, ws, true, managedDir, withPathTSLS)
 	if err != nil {
 		t.Fatalf("trusted local resolution error: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestResolveBinaryTrustGatingAndFallback(t *testing.T) {
 	// Trusted workspace with project-local tsgo prefers tsgo (SettlePull) over typescript-language-server.
 	localTsgo := filepath.Join(ws, "node_modules", ".bin", "tsgo")
 	createExecutable(t, localTsgo)
-	res, err = ResolveBinary(tsSpec, ws, true, managedDir, withPathTSLS)
+	res, err = ResolveBinary(t.Context(), tsSpec, ws, true, managedDir, withPathTSLS)
 	if err != nil {
 		t.Fatalf("trusted local tsgo error: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestResolveBinaryTrustGatingAndFallback(t *testing.T) {
 	}
 
 	// Managed bin dir preferred over PATH when untrusted.
-	res, err = ResolveBinary(tsSpec, ws, false, managedDir, withPathTSLS)
+	res, err = ResolveBinary(t.Context(), tsSpec, ws, false, managedDir, withPathTSLS)
 	if err != nil {
 		t.Fatalf("managed resolution error: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestResolveBinaryTrustGatingAndFallback(t *testing.T) {
 
 	// Empty workspace & no binaries -> SERVER_UNAVAILABLE.
 	goSpec, _ := SpecForLanguage("go")
-	_, err = ResolveBinary(goSpec, t.TempDir(), false, t.TempDir(), noPath)
+	_, err = ResolveBinary(t.Context(), goSpec, t.TempDir(), false, t.TempDir(), noPath)
 	if code, ok := ferr.CodeOf(err); !ok || code != ferr.CodeServerUnavailable {
 		t.Fatalf("missing binary err = %v (code %q), want SERVER_UNAVAILABLE", err, code)
 	}

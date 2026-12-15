@@ -45,7 +45,7 @@ var (
 // runVersionProbe executes `binary --version` and returns its combined, size-bounded output. Results are cached
 // briefly per executable identity so repeated status checks do not spawn the binary each time; a failure is
 // cached for a much shorter time so installing a missing component is noticed promptly.
-func runVersionProbe(binary string) (string, error) {
+func runVersionProbe(ctx context.Context, binary string) (string, error) {
 	info, err := os.Stat(binary)
 	if err != nil {
 		return "", err
@@ -60,7 +60,11 @@ func runVersionProbe(binary string) (string, error) {
 	}
 	probeMu.Unlock()
 
-	output, runErr := execVersionProbe(binary)
+	output, runErr := execVersionProbe(ctx, binary)
+	if ctx.Err() != nil {
+		// An abandoned request says nothing about the executable, so it must not poison the cache.
+		return output, runErr
+	}
 	ttl := probeOKCacheTTL
 	if runErr != nil {
 		ttl = probeBadCacheTTL
@@ -83,10 +87,9 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func execVersionProbe(binary string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+func execVersionProbe(parent context.Context, binary string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, probeTimeout)
 	defer cancel()
-	//nolint:gosec // G204: binary was resolved from the trusted PATH, the managed bin dir, or a trust-gated project-local path.
 	cmd := exec.CommandContext(ctx, binary, "--version")
 	// A neutral working directory keeps toolchain shims from reading project overrides while probing.
 	cmd.Dir = os.TempDir()
@@ -160,11 +163,11 @@ func readPackageMajor(pkgPath string) (int, bool) {
 // verifyCandidate reports whether the executable at path satisfies the extra requirements of cand: a minimum
 // major version and/or being runnable at all (a toolchain shim whose component is not installed exists on PATH
 // and has the executable bit but fails as soon as it runs). reason explains a rejection for diagnostics.
-func verifyCandidate(cand CommandCandidate, path string) (ok bool, reason string) {
+func verifyCandidate(ctx context.Context, cand CommandCandidate, path string) (ok bool, reason string) {
 	if cand.MinMajorVersion == 0 && !cand.VerifyRunnable {
 		return true, ""
 	}
-	output, err := runVersionProbe(path)
+	output, err := runVersionProbe(ctx, path)
 	if err != nil {
 		return false, probeFailureReason(cand, path, output, err)
 	}
@@ -180,8 +183,7 @@ func verifyCandidate(cand CommandCandidate, path string) (ok bool, reason string
 func probeFailureReason(cand CommandCandidate, path, output string, err error) string {
 	detail := firstLine(output)
 	if detail == "" {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			detail = fmt.Sprintf("exited with status %d", exitErr.ExitCode())
 		} else {
 			detail = err.Error()

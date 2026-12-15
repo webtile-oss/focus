@@ -260,7 +260,7 @@ func buildDoctorReport(
 	report.Servers = make([]doctorServerInfo, 0, len(specs))
 	for _, spec := range specs {
 		detected := slices.Contains(report.Trust.Detected, spec.Language)
-		resolved, resErr := lsp.ResolveBinary(spec, ws, report.Trust.Trusted, managedDir, host.lookPath)
+		resolved, resErr := lsp.ResolveBinary(ctx, spec, ws, report.Trust.Trusted, managedDir, host.lookPath)
 		info := doctorServerInfo{
 			Language:       spec.Language,
 			Name:           spec.Name,

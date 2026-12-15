@@ -234,7 +234,7 @@ func goImportPath(workspace, dir string) string {
 	root := filepath.Clean(workspace)
 	cur := filepath.Clean(dir)
 	for {
-		if data, err := os.ReadFile(filepath.Join(cur, "go.mod")); err == nil { //nolint:gosec // G304: go.mod inside the workspace, parsed as text.
+		if data, err := os.ReadFile(filepath.Join(cur, "go.mod")); err == nil {
 			m := goModulePattern.FindSubmatch(data)
 			if m == nil {
 				return ""
@@ -263,8 +263,8 @@ var scriptExtensions = []string{".d.ts", ".tsx", ".jsx", ".mts", ".cts", ".mjs",
 
 func trimScriptExtension(name string) string {
 	for _, ext := range scriptExtensions {
-		if strings.HasSuffix(name, ext) {
-			return strings.TrimSuffix(name, ext)
+		if trimmed, ok := strings.CutSuffix(name, ext); ok {
+			return trimmed
 		}
 	}
 	return name

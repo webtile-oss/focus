@@ -60,7 +60,7 @@ func TestResolveBinaryUsesTypeScriptSevenCompilerAsNativeServer(t *testing.T) {
 	bin := t.TempDir()
 	writeScript(t, bin, "tsc", `echo "Version 7.0.2"`)
 
-	resolved, err := ResolveBinary(typescriptSpec(t), "", false, "", pathOnly(bin))
+	resolved, err := ResolveBinary(t.Context(), typescriptSpec(t), "", false, "", pathOnly(bin))
 	if err != nil {
 		t.Fatalf("ResolveBinary: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestResolveBinaryRejectsTypeScriptCompilerOlderThanSeven(t *testing.T) {
 	bin := t.TempDir()
 	writeScript(t, bin, "tsc", `echo "Version 6.0.3"`)
 
-	_, err := ResolveBinary(typescriptSpec(t), "", false, "", pathOnly(bin))
+	_, err := ResolveBinary(t.Context(), typescriptSpec(t), "", false, "", pathOnly(bin))
 	if err == nil || !strings.Contains(err.Error(), "Version 6.0.3") {
 		t.Fatalf("ResolveBinary error = %v, want a rejection naming the reported version", err)
 	}
@@ -87,12 +87,12 @@ func TestResolveBinaryPrefersTsgoThenTscThenTypeScriptLanguageServer(t *testing.
 	writeScript(t, bin, "tsc", `echo "Version 7.1.0"`)
 	spec := typescriptSpec(t)
 
-	resolved, err := ResolveBinary(spec, "", false, "", pathOnly(bin))
+	resolved, err := ResolveBinary(t.Context(), spec, "", false, "", pathOnly(bin))
 	if err != nil || resolved.Name != "tsc" {
 		t.Fatalf("resolved = (%+v, %v), want tsc ahead of typescript-language-server", resolved, err)
 	}
 	writeScript(t, bin, "tsgo", `exit 0`)
-	resolved, err = ResolveBinary(spec, "", false, "", pathOnly(bin))
+	resolved, err = ResolveBinary(t.Context(), spec, "", false, "", pathOnly(bin))
 	if err != nil || resolved.Name != "tsgo" {
 		t.Fatalf("resolved = (%+v, %v), want tsgo first", resolved, err)
 	}
@@ -119,17 +119,17 @@ func TestResolveBinaryProjectLocalTypeScriptSevenRequiresTrustButVersionSixDoesN
 
 	// A TypeScript 6 compiler in node_modules is not a language server: an untrusted workspace is not asked to
 	// trust something that could never be used.
-	_, err := ResolveBinary(spec, makeWorkspace("6.0.3"), false, "", none)
+	_, err := ResolveBinary(t.Context(), spec, makeWorkspace("6.0.3"), false, "", none)
 	if code, _ := ferr.CodeOf(err); code != ferr.CodeServerUnavailable {
 		t.Fatalf("untrusted TS6 project: error code = %q (%v), want %q", code, err, ferr.CodeServerUnavailable)
 	}
 
 	ws7 := makeWorkspace("7.0.2")
-	_, err = ResolveBinary(spec, ws7, false, "", none)
+	_, err = ResolveBinary(t.Context(), spec, ws7, false, "", none)
 	if code, _ := ferr.CodeOf(err); code != ferr.CodeWorkspaceUntrusted {
 		t.Fatalf("untrusted TS7 project: error code = %q (%v), want %q", code, err, ferr.CodeWorkspaceUntrusted)
 	}
-	resolved, err := ResolveBinary(spec, ws7, true, "", none)
+	resolved, err := ResolveBinary(t.Context(), spec, ws7, true, "", none)
 	if err != nil || resolved.Name != "tsc" || resolved.Source != SourceProjectLocal {
 		t.Fatalf("trusted TS7 project: resolved = (%+v, %v), want project-local tsc", resolved, err)
 	}
@@ -141,7 +141,7 @@ func TestResolveBinaryRejectsToolchainShimWithoutTheComponent(t *testing.T) {
 	writeScript(t, bin, "rust-analyzer", `echo "error: Unknown binary 'rust-analyzer' in official toolchain 'stable-x86_64-unknown-linux-gnu'." >&2; exit 1`)
 	spec, _ := SpecForLanguage("rust")
 
-	_, err := ResolveBinary(spec, "", false, "", pathOnly(bin))
+	_, err := ResolveBinary(t.Context(), spec, "", false, "", pathOnly(bin))
 	if err == nil {
 		t.Fatal("a rustup shim without the component must not resolve as an available server")
 	}
@@ -156,7 +156,7 @@ func TestResolveBinaryRejectsToolchainShimWithoutTheComponent(t *testing.T) {
 
 	writeScript(t, bin, "rust-analyzer", `echo "rust-analyzer 1.97.0"`)
 	// The failed probe is cached for a few seconds; a different executable identity is probed again.
-	resolved, err := ResolveBinary(spec, "", false, "", pathOnly(bin))
+	resolved, err := ResolveBinary(t.Context(), spec, "", false, "", pathOnly(bin))
 	if err != nil || resolved.Name != "rust-analyzer" {
 		t.Fatalf("working rust-analyzer: resolved = (%+v, %v)", resolved, err)
 	}
@@ -166,7 +166,7 @@ func TestProbeCacheExpiresFailuresQuickly(t *testing.T) {
 	resetProbeCache(t)
 	bin := t.TempDir()
 	p := writeScript(t, bin, "rust-analyzer", `exit 1`)
-	if _, err := runVersionProbe(p); err == nil {
+	if _, err := runVersionProbe(t.Context(), p); err == nil {
 		t.Fatal("expected the failing probe to report an error")
 	}
 	probeMu.Lock()

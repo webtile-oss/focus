@@ -72,7 +72,7 @@ func TestDiagnosticsDeltaReportsErrorsInSamePackageAndImporterFiles(t *testing.T
 	mgr := newTestManager(t, nil, func(srv *fakeLSP, _ string) {
 		srv.onPull = func(uri, text string) (lsp.DocumentDiagnosticReport, *lsp.RPCError, time.Duration) {
 			checked.Store(filepath.Base(uriPath(uri)), true)
-			apiNow, _ := os.ReadFile(apiPath) //nolint:gosec // test fixture path
+			apiNow, _ := os.ReadFile(apiPath) //nolint:gosec // G304: test fixture path under t.TempDir()
 			threeArgs := strings.Contains(string(apiNow), "b, c int")
 			var items []lsp.Diagnostic
 			switch {
@@ -304,7 +304,7 @@ func outlineFromDisk(count *atomic.Int32, delay time.Duration) func(lsp.Document
 		if delay > 0 {
 			time.Sleep(delay)
 		}
-		data, err := os.ReadFile(uriPath(p.TextDocument.URI)) //nolint:gosec // test fixture path
+		data, err := os.ReadFile(uriPath(p.TextDocument.URI))
 		if err != nil {
 			return nil
 		}
@@ -342,9 +342,9 @@ func writeSymbolWorkspace(t *testing.T, files int) string {
 func TestWorkspaceSymbolsCoverWholeWorkspaceWhenOnlyOneFileWasUsedRecently(t *testing.T) {
 	ws := writeSymbolWorkspace(t, 30)
 	var docCalls atomic.Int32
-	var scored atomic.Int32
+	var scored atomic.Int64
 	scorer := symsearch.ScorerFunc(func(_ string, docs []symsearch.Document) []float64 {
-		scored.Store(int32(len(docs)))
+		scored.Store(int64(len(docs)))
 		return make([]float64, len(docs))
 	})
 

@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -366,6 +367,7 @@ func DetectWorkspaceLanguages(workspace string) []string {
 // UntrustedLocalFound; if neither managedBinDir nor lookPath provides an executable and
 // a project-local binary exists, ResolveBinary returns ferr.CodeWorkspaceUntrusted.
 func ResolveBinary(
+	ctx context.Context,
 	spec ServerSpec,
 	workspace string,
 	trusted bool,
@@ -381,7 +383,7 @@ func ResolveBinary(
 	var rejected []string
 	// accept checks the extra requirements of cand (minimum version, runnable) for an executable found at path.
 	accept := func(cand CommandCandidate, path string) bool {
-		ok, reason := verifyCandidate(cand, path)
+		ok, reason := verifyCandidate(ctx, cand, path)
 		if !ok {
 			rejected = append(rejected, reason)
 		}

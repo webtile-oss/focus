@@ -1092,7 +1092,7 @@ func (m *Manager) WorkspaceStatus(ctx context.Context, req engine.StatusRequest)
 			continue
 		}
 
-		resolved, resolveErr := lsp.ResolveBinary(spec, ws, trusted, m.managedBinDir, m.lookPath)
+		resolved, resolveErr := lsp.ResolveBinary(ctx, spec, ws, trusted, m.managedBinDir, m.lookPath)
 		if resolveErr == nil {
 			availSet[lang] = struct{}{}
 		} else {
@@ -1177,7 +1177,7 @@ func (m *Manager) WorkspaceStatus(ctx context.Context, req engine.StatusRequest)
 		if _, already := availSet[spec.Language]; already {
 			continue
 		}
-		if _, err := lsp.ResolveBinary(spec, ws, trusted, m.managedBinDir, m.lookPath); err == nil {
+		if _, err := lsp.ResolveBinary(ctx, spec, ws, trusted, m.managedBinDir, m.lookPath); err == nil {
 			availSet[spec.Language] = struct{}{}
 		}
 	}
@@ -1325,7 +1325,7 @@ func (m *Manager) getOrStartClient(ctx context.Context, workspace, language stri
 	if !trustedChecked {
 		trusted = m.isWorkspaceTrusted(workspace)
 	}
-	resolved, err := lsp.ResolveBinary(spec, workspace, trusted, m.managedBinDir, m.lookPath)
+	resolved, err := lsp.ResolveBinary(ctx, spec, workspace, trusted, m.managedBinDir, m.lookPath)
 	if err != nil {
 		m.logger.Warn("resolve language server binary failed", "workspace", workspace, "language", spec.Language, "err", err)
 		m.mu.Lock()

@@ -48,14 +48,14 @@ func main() {
 	if !ok {
 		t.Fatal("missing go spec in registry")
 	}
-	resolved, err := ResolveBinary(goSpec, ws, false, "", func(bin string) (string, error) {
+	resolved, err := ResolveBinary(t.Context(), goSpec, ws, false, "", func(bin string) (string, error) {
 		if bin == "gopls" {
 			return goplsPath, nil
 		}
 		return "", exec.ErrNotFound
 	})
 	if err != nil {
-		t.Fatalf("ResolveBinary(go) failed: %v", err)
+		t.Fatalf("ResolveBinary(t.Context(), go) failed: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
