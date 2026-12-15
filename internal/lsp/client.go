@@ -8,13 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/webtile-oss/focus/internal/brand"
 	"github.com/webtile-oss/focus/internal/config"
@@ -75,6 +78,10 @@ type ClientOptions struct {
 	Config        config.Config
 	ClientName    string
 	ClientVersion string
+	// ReopenOnChange makes the client send didClose followed by didOpen instead of didChange when an open
+	// document's content changes. Servers that suppress an unchanged empty publishDiagnostics (a clean file
+	// edited into another clean file) only report a fresh verdict for a newly opened document.
+	ReopenOnChange bool
 }
 
 type openDoc struct {
@@ -89,6 +96,10 @@ type openDoc struct {
 	lastUsed   time.Time
 	accessSeq  uint64
 	changedAt  time.Time
+	// awaitVersioned is set after the client closed and reopened the document. Until the server publishes
+	// diagnostics carrying a document version, publishes are ignored because the close of the previous
+	// session clears diagnostics with an unversioned empty notification that is not a verdict.
+	awaitVersioned bool
 }
 
 type pushDiagEntry struct {
@@ -122,6 +133,8 @@ type Client struct {
 	cfg        config.Config
 	caps       ServerCapabilities
 	proc       *managedProcess
+
+	reopenOnChange bool
 
 	syncMu       sync.Mutex
 	shutdownOnce sync.Once
@@ -186,14 +199,12 @@ func StartClient(ctx context.Context, resolved ResolvedServer, workspace string,
 		Settle:      resolved.Settle,
 		InitOptions: resolved.InitOptions,
 		Config:      cfg,
+
+		ReopenOnChange: resolved.ReopenOnChange,
 	})
 	if err != nil {
 		_ = proc.Close()
-		stderrTail := strings.TrimSpace(stderrBuf.String())
-		if stderrTail != "" {
-			return nil, fmt.Errorf("%w (stderr: %s)", err, stderrTail)
-		}
-		return nil, err
+		return nil, withStartupStderr(err, stderrBuf.String())
 	}
 	client.proc = proc
 	return client, nil
@@ -225,17 +236,18 @@ func NewClientFromStreams(ctx context.Context, rwc io.ReadWriteCloser, opts Clie
 
 	now := time.Now()
 	c := &Client{
-		workspace:    workspace,
-		language:     opts.Language,
-		serverName:   opts.ServerName,
-		settle:       settle,
-		cfg:          cfg,
-		openDocs:     make(map[string]*openDoc),
-		pushState:    make(map[string]*pushDiagEntry),
-		pullCache:    make(map[string]pullDiagEntry),
-		progress:     make(map[string]WorkDoneProgressValue),
-		lastActivity: now,
-		notifyCh:     make(chan struct{}),
+		workspace:      workspace,
+		language:       opts.Language,
+		serverName:     opts.ServerName,
+		settle:         settle,
+		cfg:            cfg,
+		reopenOnChange: opts.ReopenOnChange,
+		openDocs:       make(map[string]*openDoc),
+		pushState:      make(map[string]*pushDiagEntry),
+		pullCache:      make(map[string]pullDiagEntry),
+		progress:       make(map[string]WorkDoneProgressValue),
+		lastActivity:   now,
+		notifyCh:       make(chan struct{}),
 	}
 
 	c.conn = NewConn(
@@ -340,7 +352,9 @@ func (c *Client) SyncDocument(ctx context.Context, filePath string) (uri string,
 	if doc, ok := c.openDocs[uri]; ok {
 		doc.lastUsed = now
 		doc.accessSeq = seq
-		if doc.hash == sum && doc.size == info.Size() && doc.modTime.Equal(info.ModTime()) {
+		if doc.hash == sum && doc.size == info.Size() {
+			// Identical bytes (including a bare mtime touch): the server already has this content.
+			doc.modTime = info.ModTime()
 			ver := doc.version
 			txt := doc.text
 			c.mu.Unlock()
@@ -356,16 +370,23 @@ func (c *Client) SyncDocument(ctx context.Context, filePath string) (uri string,
 		doc.hash = sum
 		doc.text = newText
 		doc.changedAt = now
+		doc.awaitVersioned = c.reopenOnChange
 		c.markPushStaleLocked(uri)
+		langID := doc.languageID
 		c.mu.Unlock()
 
-		notifyErr := c.conn.NotifyContext(ctx, "textDocument/didChange", DidChangeTextDocumentParams{
-			TextDocument: VersionedTextDocumentIdentifier{
-				URI:     uri,
-				Version: newVersion,
-			},
-			ContentChanges: []TextDocumentContentChangeEvent{{Text: newText}},
-		})
+		var notifyErr error
+		if c.reopenOnChange {
+			notifyErr = c.notifyReopen(ctx, uri, langID, newVersion, newText)
+		} else {
+			notifyErr = c.conn.NotifyContext(ctx, "textDocument/didChange", DidChangeTextDocumentParams{
+				TextDocument: VersionedTextDocumentIdentifier{
+					URI:     uri,
+					Version: newVersion,
+				},
+				ContentChanges: []TextDocumentContentChangeEvent{{Text: newText}},
+			})
+		}
 		if notifyErr != nil {
 			c.mu.Lock()
 			*doc = prev
@@ -419,6 +440,139 @@ func (c *Client) SyncDocument(ctx context.Context, filePath string) (uri string,
 		return "", 0, "", false, ferr.Wrap(ferr.CodeLSPProtocol, "send didOpen", notifyErr)
 	}
 	return uri, 1, newText, true, nil
+}
+
+// notifyReopen closes and reopens a document at version, forcing the server to analyse it afresh and publish
+// a new verdict even when its diagnostics did not change.
+func (c *Client) notifyReopen(ctx context.Context, uri, languageID string, version int, text string) error {
+	if err := c.conn.NotifyContext(ctx, "textDocument/didClose", DidCloseTextDocumentParams{
+		TextDocument: TextDocumentIdentifier{URI: uri},
+	}); err != nil {
+		return err
+	}
+	return c.conn.NotifyContext(ctx, "textDocument/didOpen", DidOpenTextDocumentParams{
+		TextDocument: TextDocumentItem{
+			URI:        uri,
+			LanguageID: languageID,
+			Version:    version,
+			Text:       text,
+		},
+	})
+}
+
+// reopenDocument discards what the server published for an open, unchanged document and makes it analyse the
+// document again. It returns the new document version, or 0 when the document is no longer open.
+func (c *Client) reopenDocument(ctx context.Context, uri string) (int, error) {
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+
+	c.mu.Lock()
+	doc, ok := c.openDocs[uri]
+	if !ok {
+		c.mu.Unlock()
+		return 0, nil
+	}
+	doc.version++
+	doc.awaitVersioned = true
+	version, text, langID := doc.version, doc.text, doc.languageID
+	delete(c.pullCache, uri)
+	c.markPushStaleLocked(uri)
+	c.mu.Unlock()
+
+	if err := c.notifyReopen(ctx, uri, langID, version, text); err != nil {
+		return 0, ferr.Wrap(ferr.CodeLSPProtocol, "reopen document", err)
+	}
+	return version, nil
+}
+
+// ReconcileResult lists the open documents that no longer matched their file on disk.
+type ReconcileResult struct {
+	// Changed holds absolute paths of documents whose file was edited outside this client and was re-synced.
+	Changed []string
+	// Deleted holds absolute paths of documents whose file no longer exists and were closed.
+	Deleted []string
+}
+
+// Any reports whether at least one open document had drifted from disk.
+func (r ReconcileResult) Any() bool {
+	return len(r.Changed) > 0 || len(r.Deleted) > 0
+}
+
+// ReconcileOpenDocs compares every open document with the file on disk. A deleted file is closed and reported
+// to the server as deleted so it stops resolving through a phantom buffer; a file edited outside this client is
+// re-synced. It is cheap (one stat per open document) and is called before every diagnostics verdict.
+func (c *Client) ReconcileOpenDocs(ctx context.Context) (ReconcileResult, error) {
+	type openSnapshot struct {
+		uri, path string
+		modTime   time.Time
+		size      int64
+	}
+	c.mu.Lock()
+	docs := make([]openSnapshot, 0, len(c.openDocs))
+	for _, d := range c.openDocs {
+		docs = append(docs, openSnapshot{uri: d.uri, path: d.path, modTime: d.modTime, size: d.size})
+	}
+	c.mu.Unlock()
+	slices.SortFunc(docs, func(a, b openSnapshot) int { return strings.Compare(a.path, b.path) })
+
+	var res ReconcileResult
+	for _, d := range docs {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		info, err := os.Stat(d.path)
+		switch {
+		case err == nil && info.Mode().IsRegular():
+			if info.Size() == d.size && info.ModTime().Equal(d.modTime) {
+				continue
+			}
+			_, _, _, changed, syncErr := c.SyncDocument(ctx, d.path)
+			if syncErr != nil {
+				if code, ok := ferr.CodeOf(syncErr); ok && code == ferr.CodeNotFound {
+					c.closeDeletedDocument(ctx, d.uri)
+					res.Deleted = append(res.Deleted, d.path)
+					continue
+				}
+				if err := ctx.Err(); err != nil {
+					return res, err
+				}
+				continue
+			}
+			if changed {
+				res.Changed = append(res.Changed, d.path)
+			}
+		case err == nil, errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+			c.closeDeletedDocument(ctx, d.uri)
+			res.Deleted = append(res.Deleted, d.path)
+		default:
+			// Unreadable for another reason (permissions, I/O): keep the buffer; the verdict for the
+			// document itself reports the failure when it is requested.
+		}
+	}
+	return res, nil
+}
+
+// closeDeletedDocument forgets an open document whose file is gone and tells the server the file was deleted.
+func (c *Client) closeDeletedDocument(ctx context.Context, uri string) {
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+
+	c.mu.Lock()
+	if _, ok := c.openDocs[uri]; !ok {
+		c.mu.Unlock()
+		return
+	}
+	delete(c.openDocs, uri)
+	delete(c.pullCache, uri)
+	delete(c.pushState, uri)
+	c.mu.Unlock()
+
+	_ = c.conn.NotifyContext(ctx, "textDocument/didClose", DidCloseTextDocumentParams{
+		TextDocument: TextDocumentIdentifier{URI: uri},
+	})
+	_ = c.conn.NotifyContext(ctx, "workspace/didChangeWatchedFiles", DidChangeWatchedFilesParams{
+		Changes: []FileEvent{{URI: uri, Type: FileChangeTypeDeleted}},
+	})
 }
 
 func readSyncFile(absPath, displayPath string) (os.FileInfo, []byte, error) {
@@ -499,6 +653,10 @@ func readLimitedSync(r io.Reader, sizeHint, maxBytes int64) ([]byte, error) {
 // CheckDiagnostics syncs filePaths from disk and settles diagnostics using the server's
 // configured strategy (SettlePull, SettleGoplsBarrier, or SettlePush).
 // Timeouts, active indexing, server errors, and silent push servers always yield StatusUnknown.
+//
+// Open documents are first reconciled with disk, so a file deleted or edited outside this client never keeps
+// resolving through a stale buffer. Requests for many files are checked in batches of at most half the open
+// document limit so a document is never evicted (closed) while its verdict is still being awaited.
 func (c *Client) CheckDiagnostics(ctx context.Context, filePaths []string, timeout time.Duration) (DiagnosticsOutcome, error) {
 	start := time.Now()
 	c.touchActivity()
@@ -519,9 +677,65 @@ func (c *Client) CheckDiagnostics(ctx context.Context, filePaths []string, timeo
 		}, nil
 	}
 
+	reconciled, err := c.ReconcileOpenDocs(checkCtx)
+	if err != nil && ctx.Err() != nil {
+		return DiagnosticsOutcome{}, ctx.Err()
+	}
+
+	paths := slices.Clone(filePaths)
+	batchSize := max(1, c.cfg.MaxOpenDocs/2)
+	merged := DiagnosticsOutcome{
+		Status:       StatusClean,
+		SettleMethod: string(c.settle),
+		Server:       c.serverName,
+		Language:     c.language,
+	}
+	var unknownReasons []string
+	for from := 0; from < len(paths); from += batchSize {
+		batch := paths[from:min(from+batchSize, len(paths))]
+		out, err := c.checkBatch(checkCtx, batch, reconciled, start)
+		if err != nil {
+			return DiagnosticsOutcome{}, err
+		}
+		merged.Diagnostics = append(merged.Diagnostics, out.Diagnostics...)
+		switch out.Status {
+		case StatusUnknown:
+			unknownReasons = append(unknownReasons, out.Reason)
+		case StatusFound:
+			if merged.Status == StatusClean {
+				merged.Status = StatusFound
+			}
+		}
+		if out.Status == StatusUnknown && ctx.Err() != nil {
+			break
+		}
+	}
+	if len(unknownReasons) > 0 {
+		merged.Status = StatusUnknown
+		merged.Reason = unknownReasons[0]
+		if len(batchCount(len(paths), batchSize)) > 1 {
+			merged.Reason = fmt.Sprintf("%d of %d file batches not verified: %s", len(unknownReasons), len(batchCount(len(paths), batchSize)), unknownReasons[0])
+		}
+	}
+	merged.Duration = time.Since(start)
+	return merged, nil
+}
+
+// batchCount returns one marker per batch needed to cover total items.
+func batchCount(total, batchSize int) []struct{} {
+	if total <= 0 || batchSize <= 0 {
+		return nil
+	}
+	return make([]struct{}, (total+batchSize-1)/batchSize)
+}
+
+// checkBatch syncs one batch of files and settles their diagnostics. When open documents drifted from disk during
+// this call (reconciled), requested documents that did not change themselves may still have a different verdict
+// now, so they are analysed again instead of reusing what the server published earlier.
+func (c *Client) checkBatch(ctx context.Context, filePaths []string, reconciled ReconcileResult, start time.Time) (DiagnosticsOutcome, error) {
 	synced := make([]syncedFile, 0, len(filePaths))
 	for _, p := range filePaths {
-		uri, ver, txt, changed, err := c.SyncDocument(checkCtx, p)
+		uri, ver, txt, changed, err := c.SyncDocument(ctx, p)
 		if err != nil {
 			code, ok := ferr.CodeOf(err)
 			if ok && (code == ferr.CodeNotFound || code == ferr.CodeInvalidRequest) {
@@ -539,13 +753,40 @@ func (c *Client) CheckDiagnostics(ctx context.Context, filePaths []string, timeo
 		})
 	}
 
+	if reconciled.Any() {
+		for i := range synced {
+			if synced[i].changed {
+				continue
+			}
+			if slices.Contains(reconciled.Changed, synced[i].path) {
+				// Already re-synced by the reconcile pass of this call; the server is analysing it afresh.
+				synced[i].changed = true
+				continue
+			}
+			if c.settle == SettlePull {
+				c.mu.Lock()
+				delete(c.pullCache, synced[i].uri)
+				c.mu.Unlock()
+				continue
+			}
+			ver, err := c.reopenDocument(ctx, synced[i].uri)
+			if err != nil {
+				return c.unknownOutcome(c.settle, start, fmt.Sprintf("re-sync document failed: %v", err)), nil
+			}
+			if ver > 0 {
+				synced[i].version = ver
+				synced[i].changed = true
+			}
+		}
+	}
+
 	switch c.settle {
 	case SettlePull:
-		return c.checkPullDiagnostics(checkCtx, synced, start), nil
+		return c.checkPullDiagnostics(ctx, synced, start), nil
 	case SettleGoplsBarrier:
-		return c.checkGoplsBarrierDiagnostics(checkCtx, synced, start), nil
+		return c.checkGoplsBarrierDiagnostics(ctx, synced, start), nil
 	default:
-		return c.checkPushDiagnostics(checkCtx, synced, start), nil
+		return c.checkPushDiagnostics(ctx, synced, start), nil
 	}
 }
 
@@ -651,11 +892,16 @@ func (c *Client) checkGoplsBarrierDiagnostics(ctx context.Context, files []synce
 		return c.unknownOutcome(SettleGoplsBarrier, start, fmt.Sprintf("language server still indexing: %v", err))
 	}
 
-	// Allow a brief grace window if any publishDiagnostics notification is still flushing
-	// right after executeCommand returned. If every file already received a fresh push,
-	// return immediately without waiting.
-	grace := min(max(c.cfg.PushDebounce, 50*time.Millisecond), 200*time.Millisecond)
-	c.waitGoplsPublishGrace(ctx, files, grace)
+	// gopls may still be flushing publishDiagnostics notifications after executeCommand returned (and a crash
+	// or a slow publish must never read as an empty, clean verdict). Wait until every changed file has a fresh
+	// publish, the connection drops, or the settle budget runs out.
+	switch outcome, detail := c.waitGoplsPublish(ctx, files); outcome {
+	case goplsPublishFresh:
+	case goplsPublishConnClosed:
+		return c.unknownOutcome(SettleGoplsBarrier, start, fmt.Sprintf("language server connection closed: %v", c.conn.Err()))
+	default:
+		return c.unknownOutcome(SettleGoplsBarrier, start, "timed out waiting for gopls to publish diagnostics for "+detail)
+	}
 
 	rawByFile := make([][]Diagnostic, len(files))
 	c.mu.Lock()
@@ -687,39 +933,50 @@ func (c *Client) checkGoplsBarrierDiagnostics(ctx context.Context, files []synce
 	}
 }
 
-func (c *Client) waitGoplsPublishGrace(ctx context.Context, files []syncedFile, grace time.Duration) {
-	if grace <= 0 {
-		return
-	}
-	deadline := time.NewTimer(grace)
-	defer deadline.Stop()
+type goplsPublishOutcome int
 
+const (
+	// goplsPublishFresh means every requested file has a non-stale publishDiagnostics entry.
+	goplsPublishFresh goplsPublishOutcome = iota
+	// goplsPublishConnClosed means the language server connection ended before every file was published.
+	goplsPublishConnClosed
+	// goplsPublishExpired means the settle budget ran out while at least one file was still stale.
+	goplsPublishExpired
+)
+
+// waitGoplsPublish blocks until every file in files has a fresh publishDiagnostics entry. The second result names
+// the files still waiting when the outcome is goplsPublishExpired.
+func (c *Client) waitGoplsPublish(ctx context.Context, files []syncedFile) (goplsPublishOutcome, string) {
 	for {
 		c.mu.Lock()
-		allFresh := true
+		var stale []string
 		for _, f := range files {
 			st, ok := c.pushState[f.uri]
 			if !ok || st.stale {
-				allFresh = false
-				break
+				stale = append(stale, filepath.Base(f.path))
 			}
 		}
 		ch := c.notifyCh
 		c.mu.Unlock()
 
-		if allFresh {
-			return
+		if len(stale) == 0 {
+			return goplsPublishFresh, ""
 		}
 		select {
 		case <-ch:
-		case <-deadline.C:
-			return
 		case <-ctx.Done():
-			return
+			return goplsPublishExpired, describeStaleFiles(stale)
 		case <-c.conn.Done():
-			return
+			return goplsPublishConnClosed, ""
 		}
 	}
+}
+
+func describeStaleFiles(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more files", strings.Join(names[:3], ", "), len(names)-3)
 }
 
 func (c *Client) checkPushDiagnostics(ctx context.Context, files []syncedFile, start time.Time) DiagnosticsOutcome {
@@ -1101,10 +1358,25 @@ func (c *Client) handleNotification(method string, params json.RawMessage) {
 		}
 		key := canonicalURI(p.URI)
 		c.mu.Lock()
-		if doc, ok := c.openDocs[key]; ok && p.Version != nil && *p.Version < doc.version {
+		doc, open := c.openDocs[key]
+		if !open {
+			// A document that is not open has no pending verdict. Servers also clear the diagnostics of a
+			// document the client just closed (an evicted one, for example) with an empty notification, which
+			// is not an affirmative clean result.
+			c.mu.Unlock()
+			return
+		}
+		if p.Version != nil && *p.Version < doc.version {
 			// Reject stale diagnostics from an older document version.
 			c.mu.Unlock()
 			return
+		}
+		if doc.awaitVersioned {
+			if p.Version == nil {
+				c.mu.Unlock()
+				return
+			}
+			doc.awaitVersioned = false
 		}
 		c.pushState[key] = &pushDiagEntry{
 			diagnostics: slices.Clone(p.Diagnostics),
@@ -1228,6 +1500,47 @@ func (c *Client) resolveFilePath(p string) (string, error) {
 		return "", err
 	}
 	return filepath.Clean(abs), nil
+}
+
+// withStartupStderr attaches the language server's last stderr output to a startup failure so the reason the
+// server could not start (a missing toolchain component, a broken shim) is preserved for callers. The text is
+// sanitized and bounded because it comes from a child process.
+func withStartupStderr(err error, stderr string) error {
+	tail := sanitizeStderrTail(stderr)
+	if tail == "" {
+		return err
+	}
+	code, ok := ferr.CodeOf(err)
+	if !ok {
+		code = ferr.CodeLSPProtocol
+	}
+	msg := tail
+	if fe, isFerr := errors.AsType[*ferr.Error](err); isFerr && fe.Message != "" {
+		msg = fe.Message + ": " + tail
+	}
+	return ferr.Wrap(code, msg, err)
+}
+
+func sanitizeStderrTail(stderr string) string {
+	fields := strings.Fields(strings.Map(func(r rune) rune {
+		if r < ' ' && r != '\n' && r != '\t' {
+			return ' '
+		}
+		if r == 0x7f {
+			return ' '
+		}
+		return r
+	}, stderr))
+	tail := strings.Join(fields, " ")
+	const maxTail = 240
+	if len(tail) > maxTail {
+		tail = tail[:maxTail]
+		for len(tail) > 0 && !utf8.ValidString(tail) {
+			tail = tail[:len(tail)-1]
+		}
+		tail += "..."
+	}
+	return tail
 }
 
 func normalizeDiagnostics(filePath, uri, text string, diags []Diagnostic) []FileDiagnostic {

@@ -47,6 +47,9 @@ type CommandCandidate struct {
 	Settle            SettleStrategy
 	ProjectLocalPaths []string
 	InitOptions       map[string]any
+	// ReopenOnChange asks the client to close and reopen a document instead of sending didChange when its
+	// content changes, for servers that never republish an unchanged empty diagnostics set.
+	ReopenOnChange bool
 }
 
 // ServerSpec configures language detection, binary resolution, and settling for one language.
@@ -71,6 +74,7 @@ type ResolvedServer struct {
 	Settle              SettleStrategy
 	InitOptions         map[string]any
 	UntrustedLocalFound bool
+	ReopenOnChange      bool
 }
 
 var defaultSpecs = []ServerSpec{
@@ -111,6 +115,7 @@ var defaultSpecs = []ServerSpec{
 				Binary:            "typescript-language-server",
 				Args:              []string{"--stdio"},
 				Settle:            SettlePush,
+				ReopenOnChange:    true,
 				ProjectLocalPaths: []string{"node_modules/.bin/typescript-language-server"},
 				InitOptions: map[string]any{
 					"tsserver": map[string]any{
@@ -423,8 +428,8 @@ func ResolveBinary(
 	)
 }
 
-// CleanChildEnv returns a copy of environ with all WEBTILE_* variables
-// stripped case-insensitively before spawning child processes.
+// CleanChildEnv returns a copy of environ for a language server child process: all WEBTILE_* variables
+// and third-party service credentials (such as *_API_KEY variables) are stripped case-insensitively.
 func CleanChildEnv(environ []string) []string {
 	return envutil.CleanLanguageServerEnv(environ)
 }
@@ -459,6 +464,7 @@ func buildResolvedServer(
 		Settle:              settle,
 		InitOptions:         mergeInitOptions(spec.InitOptions, cand.InitOptions),
 		UntrustedLocalFound: untrustedLocalFound,
+		ReopenOnChange:      cand.ReopenOnChange,
 	}
 }
 
@@ -570,6 +576,7 @@ func cloneServerSpec(s ServerSpec) ServerSpec {
 				Settle:            c.Settle,
 				ProjectLocalPaths: slices.Clone(c.ProjectLocalPaths),
 				InitOptions:       cloneMap(c.InitOptions),
+				ReopenOnChange:    c.ReopenOnChange,
 			}
 		}
 	}

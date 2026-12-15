@@ -51,6 +51,8 @@ type fakeLSPServer struct {
 	opened           map[string]TextDocumentItem
 	versions         map[string]int
 	closedURIs       []string
+	watchedEvents    []FileEvent
+	onDidClose       func(DidCloseTextDocumentParams, *fakeLSPServer)
 	shutdownSeen     bool
 	shutdownRaw      []byte
 	exitSeen         bool
@@ -213,6 +215,17 @@ func (s *fakeLSPServer) serve() {
 			s.mu.Lock()
 			delete(s.opened, p.TextDocument.URI)
 			s.closedURIs = append(s.closedURIs, p.TextDocument.URI)
+			closeFn := s.onDidClose
+			s.mu.Unlock()
+			if closeFn != nil {
+				go closeFn(p, s)
+			}
+
+		case "workspace/didChangeWatchedFiles":
+			var p DidChangeWatchedFilesParams
+			_ = json.Unmarshal(msg.Params, &p)
+			s.mu.Lock()
+			s.watchedEvents = append(s.watchedEvents, p.Changes...)
 			s.mu.Unlock()
 
 		case "textDocument/diagnostic":

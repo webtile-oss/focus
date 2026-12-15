@@ -206,6 +206,20 @@ type DidCloseTextDocumentParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
 }
 
+// FileChangeTypeDeleted is the FileEvent type reporting that a watched file no longer exists.
+const FileChangeTypeDeleted = 3
+
+// FileEvent describes one watched-file change for workspace/didChangeWatchedFiles.
+type FileEvent struct {
+	URI  string `json:"uri"`
+	Type int    `json:"type"`
+}
+
+// DidChangeWatchedFilesParams is the payload for workspace/didChangeWatchedFiles.
+type DidChangeWatchedFilesParams struct {
+	Changes []FileEvent `json:"changes"`
+}
+
 // TextDocumentPositionParams identifies a position within a text document.
 type TextDocumentPositionParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
