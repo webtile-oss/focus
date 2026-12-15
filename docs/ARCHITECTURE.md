@@ -124,8 +124,8 @@ Language servers differ sharply in how and when they finish computing diagnostic
 
 | Tier | Strategy (`settleMethod`) | Built-in Servers | Completion Condition |
 | --- | --- | --- | --- |
-| **Tier 1: Pull** | `pull` — LSP 3.17 `textDocument/diagnostic` | `tsgo --lsp --stdio` (TypeScript 7 native), `rust-analyzer` | Deterministic RPC response (`FullDocumentDiagnosticReport` or `UnchangedDocumentDiagnosticReport`). |
-| **Tier 2: Command barrier** | `gopls_barrier` — `workspace/executeCommand` (`gopls.diagnose_files`) | `gopls` | Synchronous command return followed by reading the latest diagnostic snapshot. Solves `gopls` omitting unchanged `publishDiagnostics`. |
+| **Tier 1: Pull** | `pull` — LSP 3.17 `textDocument/diagnostic` | `tsgo --lsp --stdio` and `tsc --lsp --stdio` (TypeScript 7 native; `tsc` qualifies only when it reports version 7 or newer), `rust-analyzer` | Deterministic RPC response (`FullDocumentDiagnosticReport` or `UnchangedDocumentDiagnosticReport`). |
+| **Tier 2: Command barrier** | `gopls_barrier` — `workspace/executeCommand` (`gopls.diagnose_files`) | `gopls` | Command return followed by waiting until every changed file has a fresh `publishDiagnostics` (a dropped connection or an exhausted `timeoutMs` is `unknown`, never `clean`). Solves `gopls` omitting unchanged `publishDiagnostics`. |
 | **Tier 3: Versioned push + `$/progress`** | `push` — `textDocument/publishDiagnostics` (`versionSupport: true`) + work-done progress tracking | `typescript-language-server --stdio` (TS <= 6 fallback), `basedpyright-langserver --stdio`, `pyright-langserver --stdio`, `clangd` | Active `$/progress` tokens drained AND a push matching the current monotonic document version (plus `150ms` debounce for multi-wave semantic passes). |
 
 ### Protocol Interoperability Rules
@@ -134,6 +134,10 @@ Language servers differ sharply in how and when they finish computing diagnostic
 2. **Stale version rejection:** For push servers, Focus advertises `publishDiagnostics.versionSupport: true` and discards any notification where `params.version < documentVersion`, eliminating pre-edit diagnostics arriving after an edit.
 3. **No syntax-only fallback:** For `typescript-language-server`, Focus configures `useSyntaxServer: "never"` so the server cannot silently answer cross-file queries from a syntax-only worker before the project finishes loading.
 4. **Strict shutdown:** `shutdown` is sent with explicit `null` params (no empty object `{}`), avoiding rejection by strict servers such as `rust-analyzer`.
+5. **Open documents follow the disk:** Before every verdict Focus compares each open document with its file. A deleted file is closed and reported to the server as deleted (so it stops resolving through a stale buffer); a file edited outside Focus is re-synced; and when anything drifted, the requested documents are analysed again instead of reusing an earlier verdict.
+6. **Notifications for documents that are not open are ignored:** Servers such as `clangd` clear the diagnostics of a document the client closes (for example when it is evicted to stay within `maxOpenDocs`). Such a clear is not a verdict, so it is dropped, and checks over more files than `maxOpenDocs` run in batches of at most half the limit.
+7. **Reopen on change:** `typescript-language-server` publishes nothing when a clean file is edited into another clean file, so Focus closes and reopens a changed document there to force a fresh publish.
+8. **Toolchain shims and versions:** A server binary is only accepted when it can run (a `rust-analyzer` shim whose rustup component is not installed is reported as missing, with its error message) and, for `tsc`, when it reports TypeScript 7 or newer. On macOS the Homebrew, Go, and Cargo directories are searched behind the explicit `PATH`, and servers are started with them on `PATH` too, because GUI-launched agents inherit only `/usr/bin:/bin`.
 
 ---
 
@@ -146,6 +150,8 @@ Language servers differ sharply in how and when they finish computing diagnostic
 - **`unknown`**: One or more applicable servers timed out (`timeoutMs`), still had active `$/progress` indexing tokens, crashed, were unavailable, or were push-silent without emitting a version-matched empty publication.
 
 Every check also returns per-server telemetry in `DiagnosticsResult.Servers` (`ServerCheckStatus`: `language`, `server`, `status`, `settleMethod`, `durationMs`, `reason`) so callers can see exactly which server answered cleanly and which timed out or was still indexing.
+
+Coverage is part of the verdict. When a check without explicit `files` discovers more workspace files than the discovery limit (`200`), the files left out are counted in `skippedFiles` (with `checkedFiles` set), and a result that would be `clean` is reported as `unknown` instead.
 
 For navigation and workspace symbol queries (`LocationsResult`, `SymbolsResult`), Focus surfaces `indexingIncomplete: true` whenever the underlying server reports active `$/progress` indexing work while answering, preventing agents from mistaking a partial cold-start result for complete workspace coverage.
 
@@ -166,6 +172,8 @@ Focus solves this with `delta.MapLines` and `delta.Diff`:
    - *Pass 1 (exact mapped line):* Matches `(file, mappedLine, severity, code, normalizedMessage)`.
    - *Pass 2 (edit-window fallback):* Matches `(file, severity, code, normalizedMessage)` to the closest unconsumed baseline diagnostic within `±10` lines (`fallbackLineWindow`) of its estimated new line.
 5. **Output accounting:** Only unmatched post-edit diagnostics (including cross-file breakage in untouched callers) are returned in `DiagnosticsResult.Diagnostics`, and suppressed baseline count is reported in `filteredPreExisting`.
+
+An edit can break files it never touched. When a baseline is captured and when a delta is computed for explicit files, Focus therefore also checks the other files of the edited package (the same directory) and the files that import an edited file (found by a bounded text search for the Go import path, TypeScript module specifier, Python module name, Rust crate, or C header include). A deleted file still contributes its neighbours and importers. Pre-existing diagnostics in those files are in the baseline and are filtered like any other.
 
 By default, `diagnostics` checks errors only (`includeWarnings: false`) and runs in `"delta"` mode whenever a baseline has been captured (`captureBaseline: true` or a pre-edit hook snapshot). Setting `mode: "all"` returns all current diagnostics without delta suppression.
 
@@ -219,11 +227,13 @@ The MCP server registers under the product-scoped server key `webtile-focus` (di
 
 | Tool | Required Inputs | Optional Inputs | Response Envelope |
 | --- | --- | --- | --- |
-| `diagnostics` | — | `workspace`, `files` (max 500), `mode` (`"delta"` \| `"all"`), `captureBaseline` (`false`), `includeWarnings` (`false`), `timeoutMs` (`500..120000`, default `5000`), `maxDiagnostics` (`1..500`, default `50`) | `DiagnosticsResult` (`status`: `found`\|`clean`\|`unknown`, `mode`, `diagnostics[]`, `totalCount`, `truncated`, `filteredPreExisting`, `servers[]`, `durationMs`) |
+| `diagnostics` | — | `workspace`, `files` (max 500), `mode` (`"delta"` \| `"all"`), `captureBaseline` (`false`), `includeWarnings` (`false`), `timeoutMs` (`500..120000`, default `5000`), `maxDiagnostics` (`1..500`, default `50`) | `DiagnosticsResult` (`status`: `found`\|`clean`\|`unknown`, `mode`, `diagnostics[]`, `totalCount`, `truncated`, `filteredPreExisting`, `checkedFiles` and `skippedFiles` (only when discovery hit its limit), `servers[]`, `durationMs`) |
 | `definition` | `file`, `line` | `workspace`, `symbol` (required unless `column` set), `column`, `contextLines` (`0..20`, default `2`), `timeoutMs` (`500..120000`, default `10000`) | `LocationsResult` (`resolvedSymbol`, `resolvedLine`, `resolvedColumn`, `hits[]` with `enclosingSymbol` & `snippet`, `totalCount`, `truncated`, `indexingIncomplete`, `server`, `durationMs`) |
 | `references` | `file`, `line` | `workspace`, `symbol` (required unless `column` set), `column`, `includeDeclaration` (`false`), `maxResults` (`1..500`, default `50`), `contextLines` (`0..20`, default `2`), `timeoutMs` (`500..120000`, default `10000`) | `LocationsResult` |
 | `hover` | `file`, `line` | `workspace`, `symbol` (required unless `column` set), `column`, `timeoutMs` (`500..120000`, default `10000`) | `HoverResult` (`resolvedSymbol`, `resolvedLine`, `resolvedColumn`, `contents`, `server`, `durationMs`) |
 | `symbols` | `file` XOR `query` | `workspace`, `file`, `query`, `maxResults` (`1..500`, default `50`), `contextLines` (`0..20`, default `0`), `timeoutMs` (`500..120000`, default `10000`) | `SymbolsResult` (`mode`: `document`\|`workspace`, `symbols[]`, `totalCount`, `truncated`, `indexingIncomplete`, `source`: `lsp`\|`hybrid`\|`bm25`, `durationMs`) |
 | `workspace_status` | — | `workspace` | `StatusResult` (`workspace`, `trusted`, `daemon`, `version`, `idleEvictSeconds`, `servers[]`, `availableLanguages[]`) |
+
+A tool call that omits `workspace` uses the directory the MCP server was launched in (the agent's project), never the working directory of the shared daemon. A call whose `file` argument is an absolute path in another repository keeps resolving that repository from the file.
 
 All errors use the typed codes in `internal/ferr` so agents can distinguish recoverable conditions (such as `SYMBOL_NOT_FOUND`, `WORKSPACE_UNTRUSTED`, `SERVER_UNAVAILABLE`, or `TIMEOUT`) from malformed requests (`INVALID_REQUEST`).
