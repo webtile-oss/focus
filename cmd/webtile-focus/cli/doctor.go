@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"runtime"
 	"slices"
@@ -45,7 +44,7 @@ func defaultDoctorHost() doctorHost {
 		goarch:           runtime.GOARCH,
 		gomaxprocs:       runtime.GOMAXPROCS(0),
 		getenv:           os.Getenv,
-		lookPath:         exec.LookPath,
+		lookPath:         lsp.LookPath,
 		managedBinDir:    config.DefaultManagedBinDir,
 		defaultTrustFile: defaultTrustFilePath,
 		setupEnv:         setupEnvFactory,
@@ -86,6 +85,7 @@ type doctorServerInfo struct {
 	Source         string `json:"source,omitempty"`
 	SettleStrategy string `json:"settleStrategy,omitempty"`
 	Detail         string `json:"detail,omitempty"`
+	Hint           string `json:"hint,omitempty"`
 }
 
 type doctorDaemonInfo struct {
@@ -281,6 +281,12 @@ func buildDoctorReport(
 				info.Status = "missing"
 			}
 			info.Detail = resErr.Error()
+			if detected {
+				// A language present in the workspace without a usable server means diagnostics for it can only
+				// be "unknown": that is a failed health check, not an OK one.
+				failed = true
+				info.Hint = serverInstallHint(spec.Language)
+			}
 		}
 		report.Servers = append(report.Servers, info)
 	}
@@ -346,6 +352,24 @@ func buildDoctorReport(
 	return report, failed
 }
 
+// serverInstallHint says how to install the language server for a workspace language that has none usable.
+func serverInstallHint(language string) string {
+	switch language {
+	case "go":
+		return "install gopls (go install golang.org/x/tools/gopls@latest) and make sure `go` is on PATH"
+	case "typescript":
+		return "install TypeScript 7 or newer (npm install -D typescript) or typescript-language-server"
+	case "python":
+		return "install basedpyright or pyright (pip install basedpyright)"
+	case "rust":
+		return "install rust-analyzer (rustup component add rust-analyzer)"
+	case "c":
+		return "install clangd (LLVM or your platform's clang tools)"
+	default:
+		return ""
+	}
+}
+
 func printDoctorText(w io.Writer, r doctorReport) {
 	_, _ = fmt.Fprintf(w, "OK runtime: %s (GOMAXPROCS=%d)\n", r.Runtime.Info, r.Runtime.GOMAXPROCS)
 
@@ -367,13 +391,16 @@ func printDoctorText(w io.Writer, r doctorReport) {
 	for _, srv := range r.Servers {
 		tag := "OK"
 		if srv.Status != "available" && srv.Detected {
-			tag = "WARN"
+			tag = "FAIL"
 		}
 		marker := ""
 		if srv.Detected {
 			marker = " [workspace]"
 		}
 		_, _ = fmt.Fprintf(w, "%s lsp/%s%s: %s — %s\n", tag, srv.Language, marker, srv.Status, srv.Detail)
+		if srv.Hint != "" {
+			_, _ = fmt.Fprintf(w, "     hint: %s\n", srv.Hint)
+		}
 	}
 
 	daemonTag := "OK"

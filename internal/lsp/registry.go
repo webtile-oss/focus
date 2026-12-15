@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -50,6 +49,14 @@ type CommandCandidate struct {
 	// ReopenOnChange asks the client to close and reopen a document instead of sending didChange when its
 	// content changes, for servers that never republish an unchanged empty diagnostics set.
 	ReopenOnChange bool
+	// MinMajorVersion, when positive, accepts the executable only if `--version` reports at least this major
+	// version (project-local installs are checked through their package.json instead of being executed).
+	MinMajorVersion int
+	// VerifyRunnable accepts the executable only if `--version` succeeds, which rejects a toolchain shim whose
+	// component is not installed.
+	VerifyRunnable bool
+	// UnavailableHint tells the user how to fix a rejected executable.
+	UnavailableHint string
 }
 
 // ServerSpec configures language detection, binary resolution, and settling for one language.
@@ -109,6 +116,16 @@ var defaultSpecs = []ServerSpec{
 				Args:              []string{"--lsp", "--stdio"},
 				Settle:            SettlePull,
 				ProjectLocalPaths: []string{"node_modules/.bin/tsgo"},
+			},
+			{
+				// TypeScript 7 ships its native language server as `tsc --lsp --stdio`; earlier releases
+				// reuse the name for the compiler, so the version decides whether it qualifies.
+				Name:              "tsc",
+				Binary:            "tsc",
+				Args:              []string{"--lsp", "--stdio"},
+				Settle:            SettlePull,
+				ProjectLocalPaths: []string{"node_modules/.bin/tsc"},
+				MinMajorVersion:   7,
 			},
 			{
 				Name:              "typescript-language-server",
@@ -174,9 +191,11 @@ var defaultSpecs = []ServerSpec{
 		Settle:      SettlePull,
 		Commands: []CommandCandidate{
 			{
-				Name:   "rust-analyzer",
-				Binary: "rust-analyzer",
-				Settle: SettlePull,
+				Name:            "rust-analyzer",
+				Binary:          "rust-analyzer",
+				Settle:          SettlePull,
+				VerifyRunnable:  true,
+				UnavailableHint: "run `rustup component add rust-analyzer`",
 			},
 		},
 	},
@@ -354,11 +373,20 @@ func ResolveBinary(
 	lookPath func(string) (string, error),
 ) (ResolvedServer, error) {
 	if lookPath == nil {
-		lookPath = exec.LookPath
+		lookPath = LookPath
 	}
 
 	untrustedLocalFound := false
 	untrustedLocalPath := ""
+	var rejected []string
+	// accept checks the extra requirements of cand (minimum version, runnable) for an executable found at path.
+	accept := func(cand CommandCandidate, path string) bool {
+		ok, reason := verifyCandidate(cand, path)
+		if !ok {
+			rejected = append(rejected, reason)
+		}
+		return ok
+	}
 
 	// 1. Check project-local paths (strictly trust-gated).
 	if workspace != "" {
@@ -366,7 +394,17 @@ func ResolveBinary(
 			paths := candidateLocalPaths(spec, cand)
 			if localPath, ok := findExecutableInWorkspace(workspace, paths); ok {
 				if trusted {
-					return buildResolvedServer(spec, cand, localPath, SourceProjectLocal, false), nil
+					if accept(cand, localPath) {
+						return buildResolvedServer(spec, cand, localPath, SourceProjectLocal, false), nil
+					}
+					continue
+				}
+				if cand.MinMajorVersion > 0 {
+					// An untrusted project-local binary is never executed, so a candidate that depends on its
+					// version only counts when the installed package says it qualifies.
+					if major, known := localTypeScriptMajor(localPath); !known || major < cand.MinMajorVersion {
+						continue
+					}
 				}
 				if !untrustedLocalFound {
 					untrustedLocalFound = true
@@ -392,7 +430,7 @@ func ResolveBinary(
 			if cand.Binary == "" {
 				continue
 			}
-			if managedPath, ok := findExecutableInDir(managedBinDir, cand.Binary); ok {
+			if managedPath, ok := findExecutableInDir(managedBinDir, cand.Binary); ok && accept(cand, managedPath) {
 				return buildResolvedServer(spec, cand, managedPath, SourceManaged, untrustedLocalFound), nil
 			}
 		}
@@ -403,7 +441,7 @@ func ResolveBinary(
 		if cand.Binary == "" {
 			continue
 		}
-		if p, err := lookPath(cand.Binary); err == nil && p != "" {
+		if p, err := lookPath(cand.Binary); err == nil && p != "" && accept(cand, p) {
 			return buildResolvedServer(spec, cand, p, SourcePath, untrustedLocalFound), nil
 		}
 	}
@@ -417,6 +455,13 @@ func ResolveBinary(
 			ferr.CodeWorkspaceUntrusted,
 			fmt.Sprintf("project-local %s server found at %s, but workspace is untrusted; run `webtile-focus trust` to allow it", spec.Language, untrustedLocalPath),
 		)
+	}
+
+	if len(rejected) > 0 {
+		return ResolvedServer{
+			Language: spec.Language,
+			Name:     spec.Name,
+		}, ferr.New(ferr.CodeServerUnavailable, rejected[0])
 	}
 
 	return ResolvedServer{
@@ -577,6 +622,9 @@ func cloneServerSpec(s ServerSpec) ServerSpec {
 				ProjectLocalPaths: slices.Clone(c.ProjectLocalPaths),
 				InitOptions:       cloneMap(c.InitOptions),
 				ReopenOnChange:    c.ReopenOnChange,
+				MinMajorVersion:   c.MinMajorVersion,
+				VerifyRunnable:    c.VerifyRunnable,
+				UnavailableHint:   c.UnavailableHint,
 			}
 		}
 	}

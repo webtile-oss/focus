@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -156,7 +155,7 @@ func NewManager(opts Options) (*Manager, error) {
 
 	lookPath := opts.LookPath
 	if lookPath == nil {
-		lookPath = exec.LookPath
+		lookPath = lsp.LookPath
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

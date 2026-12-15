@@ -169,7 +169,7 @@ func StartClient(ctx context.Context, resolved ResolvedServer, workspace string,
 	if absWorkspace != "" {
 		cmd.Dir = absWorkspace
 	}
-	cmd.Env = CleanChildEnv(os.Environ())
+	cmd.Env = WithToolchainPath(CleanChildEnv(os.Environ()))
 	cmd.WaitDelay = 2 * time.Second
 	configureChildProcess(cmd)
 
