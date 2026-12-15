@@ -14,6 +14,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/webtile-oss/focus/internal/diskpath"
 )
 
 const maxTrustFileBytes int64 = 1 << 20 // 1 MiB
@@ -38,7 +40,8 @@ func NewStore(path string) *Store {
 	}
 }
 
-// CanonicalPath resolves symlinks and cleans path so equivalent workspace spellings match reliably.
+// CanonicalPath resolves symlinks and cleans path so equivalent workspace spellings match reliably. On a
+// case-insensitive macOS volume it also returns the casing stored on disk, so myRepo and MYREPO are one workspace.
 func CanonicalPath(workspace string) (string, error) {
 	if workspace == "" {
 		return "", errors.New("workspace path is empty")
@@ -48,9 +51,9 @@ func CanonicalPath(workspace string) (string, error) {
 		return "", err
 	}
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		return filepath.Clean(resolved), nil
+		return diskpath.TrueCase(filepath.Clean(resolved)), nil
 	}
-	return filepath.Clean(abs), nil
+	return diskpath.TrueCase(filepath.Clean(abs)), nil
 }
 
 // IsTrusted reports whether workspace has been explicitly trusted.

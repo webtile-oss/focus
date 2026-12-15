@@ -699,7 +699,7 @@ func normalizePath(p string) string {
 		return ""
 	}
 	p = strings.ReplaceAll(p, "\\", "/")
-	return path.Clean(p)
+	return foldPathCase(path.Clean(p))
 }
 
 func normalizeSeverity(sev string) string {

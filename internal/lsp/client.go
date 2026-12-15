@@ -21,6 +21,7 @@ import (
 
 	"github.com/webtile-oss/focus/internal/brand"
 	"github.com/webtile-oss/focus/internal/config"
+	"github.com/webtile-oss/focus/internal/diskpath"
 	"github.com/webtile-oss/focus/internal/ferr"
 )
 
@@ -162,7 +163,7 @@ func StartClient(ctx context.Context, resolved ResolvedServer, workspace string,
 	absWorkspace := workspace
 	if absWorkspace != "" {
 		if abs, err := filepath.Abs(absWorkspace); err == nil {
-			absWorkspace = filepath.Clean(abs)
+			absWorkspace = diskpath.TrueCase(filepath.Clean(abs))
 		}
 	}
 
@@ -232,7 +233,7 @@ func NewClientFromStreams(ctx context.Context, rwc io.ReadWriteCloser, opts Clie
 	workspace := opts.Workspace
 	if workspace != "" {
 		if abs, err := filepath.Abs(workspace); err == nil {
-			workspace = filepath.Clean(abs)
+			workspace = diskpath.TrueCase(filepath.Clean(abs))
 		}
 	}
 
@@ -1507,7 +1508,9 @@ func (c *Client) resolveFilePath(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Clean(abs), nil
+	// The server publishes diagnostics for the file as stored on disk, so documents are opened under that
+	// spelling (a wrongly cased path would never match what the server reports).
+	return diskpath.TrueCase(filepath.Clean(abs)), nil
 }
 
 // withStartupStderr attaches the language server's last stderr output to a startup failure so the reason the

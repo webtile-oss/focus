@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/webtile-oss/focus/internal/config"
+	"github.com/webtile-oss/focus/internal/diskpath"
 	"github.com/webtile-oss/focus/internal/ferr"
 	"github.com/webtile-oss/focus/internal/lsp"
 	"github.com/webtile-oss/focus/internal/snapshot"
@@ -172,7 +173,7 @@ func ResolveFile(workspace, file string) (absPath, relPath string, err error) {
 		return "", "", ferr.Wrap(ferr.CodeInvalidRequest, fmt.Sprintf("resolve file %s", label), evalErr)
 	}
 
-	resolved := filepath.Clean(eval)
+	resolved := diskpath.TrueCase(filepath.Clean(eval))
 	if canonWS != "" && !isWithinDir(canonWS, resolved) {
 		return "", "", ferr.New(ferr.CodeInvalidRequest, fmt.Sprintf("file path escapes workspace: %s", label))
 	}
@@ -200,7 +201,7 @@ func nearestExistingWithinDir(canonWS, candidate string) bool {
 	cur := filepath.Dir(filepath.Clean(candidate))
 	for {
 		if eval, err := filepath.EvalSymlinks(cur); err == nil {
-			return isWithinDir(canonWS, filepath.Clean(eval))
+			return isWithinDir(canonWS, diskpath.TrueCase(filepath.Clean(eval)))
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
@@ -235,7 +236,7 @@ func DisplayPath(workspace, absPath string) string {
 	if workspace != "" {
 		cleanWS = filepath.Clean(workspace)
 		if evalWS, err := filepath.EvalSymlinks(cleanWS); err == nil {
-			cleanWS = filepath.Clean(evalWS)
+			cleanWS = diskpath.TrueCase(filepath.Clean(evalWS))
 		}
 	}
 	return displayPathWithCanonWS(cleanWS, absPath)
@@ -244,7 +245,7 @@ func DisplayPath(workspace, absPath string) string {
 func displayPathWithCanonWS(canonWS, absPath string) string {
 	cleanPath := filepath.Clean(absPath)
 	if eval, err := filepath.EvalSymlinks(cleanPath); err == nil {
-		cleanPath = filepath.Clean(eval)
+		cleanPath = diskpath.TrueCase(filepath.Clean(eval))
 	}
 	return displayPathAlreadyCanon(canonWS, cleanPath)
 }
