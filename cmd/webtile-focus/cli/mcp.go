@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"github.com/webtile-oss/focus/internal/brand"
 	"github.com/webtile-oss/focus/internal/engine"
 	"github.com/webtile-oss/focus/internal/mcpserver"
 	"github.com/webtile-oss/focus/internal/selfupdate"
+	"github.com/webtile-oss/focus/internal/trust"
 	"github.com/webtile-oss/focus/internal/version"
 )
 
@@ -88,7 +90,25 @@ func executeMCP(
 	}
 	defer func() { _ = closeBackend() }()
 
-	return serveMCPStdio(ctx, backend, logger, notifier, stdin, stdout, stderr)
+	return serveMCPStdio(ctx, withLaunchWorkspace(backend, logger), logger, notifier, stdin, stdout, stderr)
+}
+
+// mcpGetwd reports the launch directory of this MCP session. Tests replace it.
+var mcpGetwd = os.Getwd
+
+// withLaunchWorkspace binds the directory this MCP server was launched in as the default workspace of its backend.
+// If the directory cannot be determined the backend is returned unchanged and requests keep naming a workspace.
+func withLaunchWorkspace(backend engine.Backend, logger *slog.Logger) engine.Backend {
+	wd, err := mcpGetwd()
+	if err != nil {
+		logger.Warn("launch directory unavailable; MCP calls must name a workspace", "err", err)
+		return backend
+	}
+	canon, err := trust.CanonicalPath(wd)
+	if err != nil {
+		canon = filepath.Clean(wd)
+	}
+	return defaultWorkspaceBackend{Backend: backend, workspace: canon}
 }
 
 // newReleaseNotifier configures the optional daily release notifier. When disabled or running a "dev"
