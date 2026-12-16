@@ -941,49 +941,6 @@ func Column1BasedToUTF16(line string, col1Based int) int {
 	return u16
 }
 
-// FindSymbolUTF16Column locates symbol in lineText respecting identifier word boundaries
-// and returns its 0-based UTF-16 column, 1-based rune column, and whether a match was found.
-func FindSymbolUTF16Column(lineText, symbol string) (utf16Col int, col1Based int, ok bool) {
-	if symbol == "" || lineText == "" {
-		return 0, 0, false
-	}
-	firstRune, _ := utf8.DecodeRuneInString(symbol)
-	lastRune, _ := utf8.DecodeLastRuneInString(symbol)
-	checkLeft := isIdentRune(firstRune)
-	checkRight := isIdentRune(lastRune)
-
-	searchFrom := 0
-	for searchFrom <= len(lineText)-len(symbol) {
-		rel := strings.Index(lineText[searchFrom:], symbol)
-		if rel < 0 {
-			return 0, 0, false
-		}
-		idx := searchFrom + rel
-		end := idx + len(symbol)
-
-		leftOK := true
-		if checkLeft && idx > 0 {
-			prev, _ := utf8.DecodeLastRuneInString(lineText[:idx])
-			leftOK = !isIdentRune(prev)
-		}
-		rightOK := true
-		if checkRight && end < len(lineText) {
-			next, _ := utf8.DecodeRuneInString(lineText[end:])
-			rightOK = !isIdentRune(next)
-		}
-		if leftOK && rightOK {
-			u16 := ByteOffsetToUTF16(lineText, idx)
-			return u16, UTF16ToColumn1Based(lineText, u16), true
-		}
-		_, size := utf8.DecodeRuneInString(lineText[idx:])
-		if size <= 0 {
-			size = 1
-		}
-		searchFrom = idx + size
-	}
-	return 0, 0, false
-}
-
 func isIdentRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$'
 }

@@ -403,7 +403,7 @@ func resolvePositionFromText(text, displayPath string, line1Based int, symbol st
 				}, nil
 			}
 		}
-		u16, c1, ok := lsp.FindSymbolUTF16Column(lineText, sym)
+		u16, c1, ok := lsp.FindSymbolUTF16ColumnInFile(displayPath, lineText, sym)
 		if !ok {
 			return ResolvedPosition{}, ferr.New(
 				ferr.CodeSymbolNotFound,

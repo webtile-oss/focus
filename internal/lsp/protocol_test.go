@@ -424,3 +424,44 @@ func FuzzURIRoundTrip(f *testing.F) {
 		}
 	})
 }
+
+func TestFindSymbolColumnPrefersCodeOverStringsAndComments(t *testing.T) {
+	cases := []struct {
+		name   string
+		file   string
+		line   string
+		symbol string
+		want   int // 1-based rune column, 0 when no match is expected
+	}{
+		{"go: string before the call", "main.go", `	fmt.Println("Helper called:", Helper(42))`, "Helper", 32},
+		{"go: line comment before code", "main.go", `x := 1 // Helper does it` + "\n", "Helper", 11},
+		{"go: block comment before code", "main.go", `/* Helper */ Helper()`, "Helper", 14},
+		{"go: escaped quote does not end the string", "main.go", `s := "say \"Helper\" " + Helper()`, "Helper", 26},
+		{"go: raw string", "main.go", "s := `Helper` + Helper()", "Helper", 17},
+		{"go: rune literal does not hide the call", "main.go", `c := 'H'; Helper()`, "Helper", 11},
+		{"only occurrence is in a string: first one is returned", "main.go", `log("Helper failed")`, "Helper", 6},
+		{"only occurrence is in a comment: first one is returned", "main.go", `x := 1 // Helper`, "Helper", 11},
+		{"unterminated string hides the rest of the line", "main.go", `s := "Helper`, "Helper", 7},
+		{"python: hash comment", "app.py", `x = 1  # Helper here` + "\n" + ``, "Helper", 10},
+		{"python: code after a string", "app.py", `print("Helper:", Helper(1))`, "Helper", 18},
+		{"python: f-string interpolation is code", "app.py", `print(f"Helper {Helper(1)}")`, "Helper", 17},
+		{"python: doubled braces are literal text", "app.py", `print(f"{{Helper}} {Helper(1)}")`, "Helper", 21},
+		{"python: floor division is not a comment", "app.py", `y = a // Helper(2)`, "Helper", 10},
+		{"rust: lifetimes do not open a string", "lib.rs", `fn f<'a>(x: &'a str) -> Helper<'a> { Helper::new("Helper") }`, "Helper", 25},
+		{"rust: double quoted string", "lib.rs", `println!("Helper {}", Helper(1));`, "Helper", 23},
+		{"typescript: template literal interpolation is code", "app.ts", "const s = `Helper ${Helper()}`;", "Helper", 21},
+		{"typescript: template literal without interpolation", "app.ts", "const s = `Helper`; Helper();", "Helper", 21},
+		{"no occurrence", "main.go", `fmt.Println(1)`, "Helper", 0},
+		{"word boundary still applies", "main.go", `HelperX(1); Helper()`, "Helper", 13},
+		{"non-ASCII text before the call", "main.go", `s := "é🚀Helper"; Helper()`, "Helper", 18},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			line := strings.TrimSuffix(tc.line, "\n")
+			_, col1, ok := FindSymbolUTF16ColumnInFile(tc.file, line, tc.symbol)
+			if (tc.want != 0) != ok || (ok && col1 != tc.want) {
+				t.Fatalf("FindSymbolUTF16ColumnInFile(%q, %q, %q) = col %d ok %v, want col %d", tc.file, line, tc.symbol, col1, ok, tc.want)
+			}
+		})
+	}
+}
