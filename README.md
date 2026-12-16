@@ -73,7 +73,7 @@ Installer options: `PRODUCTS`, `VERSION`, `VERSION_FOCUS`, `INSTALL_DIR`, `BASE_
 webtile-focus setup
 ```
 
-Setup registers the product-scoped `webtile-focus` MCP server and its `SKILL.md` at user scope in Claude Code, Codex CLI, Grok Build (or Cursor's `~/.cursor/mcp.json`), Pi, and opencode without overwriting sibling Webtile tools such as `webtile-scrape`. Use `--harness claude,codex` to limit targets, `--dry-run` to preview, `--yes` to accept without prompting, and `--undo` to remove what setup added.
+Setup scans installed harnesses read-only (with no subprocesses or daemon spawns during planning, `--dry-run`, `--undo` when nothing is registered, or `doctor`) and registers the product-scoped `webtile-focus` MCP server and its `0644` `SKILL.md` at user scope in Claude Code, Antigravity, Codex CLI, Grok Build (or Cursor's `~/.cursor/mcp.json`), Pi, and opencode without overwriting sibling Webtile tools such as `webtile-scrape`. On macOS, setup registers the stable absolute binary path (preserving Homebrew and `~/.local/bin` symlinks) so desktop-launched apps with minimal `PATH=/usr/bin:/bin` can start the server; for Codex it also adds `env_vars` (`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`) through symlink-preserving edits and honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `PI_CODING_AGENT_DIR` (including relative paths resolved against the working directory). Use `--harness claude,codex` to limit targets, `--hooks on` to wire silent diagnostics hooks (including a managed `$PI_CODING_AGENT_DIR/extensions/webtile-focus.ts` extension for Pi and slot-preserving Codex `hooks.json` entries), `--pi-exposure direct|codemode|deferred|hidden` to configure or update Pi exposure, `--dry-run` to preview, `--yes` to accept without prompting (leaving daily update checks off unless `--update-check=on` is passed), and `--undo` to remove what setup added.
 
 <details>
 <summary>Register by hand</summary>
@@ -100,7 +100,7 @@ Any other MCP client takes the same command in its JSON configuration:
 
 ## MCP tools
 
-The MCP server is named `webtile-focus` (title `Webtile Focus`) and exposes six read-only tools with strict closed JSON schemas:
+The MCP server is named `webtile-focus` (title `Webtile Focus`) and exposes six read-only tools with strict closed JSON schemas. `webtile-focus mcp` starts lazily — `initialize` and `tools/list` never spawn the local daemon until the first `tools/call` — and successful tool responses return both minified JSON text and matching `structuredContent`.
 
 | Tool | Key Inputs | Returns |
 | --- | --- | --- |
@@ -144,16 +144,22 @@ Webtile Focus inspects your workspace root markers and resolves servers in order
 | TypeScript / JavaScript | `tsgo --lsp --stdio`, then `typescript-language-server --stdio` (`useSyntaxServer: "never"`) | `tsconfig.json`, `jsconfig.json`, `package.json` | `pull` (`textDocument/diagnostic`) for `tsgo`; versioned `push` + `$/progress` for `typescript-language-server` |
 | Python | `basedpyright-langserver --stdio`, then `pyright-langserver --stdio` | `pyproject.toml`, `pyrightconfig.json`, `setup.py`, `requirements.txt` | Versioned `push` (`versionSupport: true`) + `$/progress` |
 | Rust | `rust-analyzer` | `Cargo.toml` | `pull` (`textDocument/diagnostic`) |
-| C / C++ | `clangd` | `compile_commands.json`, `CMakeLists.txt`, `.clangd`, `meson.build` | Versioned `push` + `$/progress` |
+| C / C++ / Objective-C | `clangd` | `compile_commands.json`, `CMakeLists.txt`, `.clangd`, `meson.build` | Versioned `push` + `$/progress` |
 
 Project-local executables (`node_modules/.bin/tsgo`, `node_modules/.bin/typescript-language-server`, `.venv/bin/basedpyright-langserver`, `.venv/bin/pyright-langserver`) are never executed in untrusted repositories because hooks and MCP servers run outside the model sandbox. Run `webtile-focus trust` in repositories you trust, or use binaries on `PATH`.
+
+### Storage paths and macOS conventions
+
+- **Linux:** Configuration uses `$XDG_CONFIG_HOME/webtile/focus` (`~/.config/webtile/focus`), caches use `$XDG_CACHE_HOME/webtile/focus` (`~/.cache/webtile/focus`), and the Unix daemon socket prefers `$XDG_RUNTIME_DIR/webtile/focus/daemon.sock` (probing owner-verified `/run/user/<uid>` when `XDG_RUNTIME_DIR` is stripped by a host launcher, and falling back to a short `0700` `wtf-<hash>` directory under `$TMPDIR` if the path would exceed 107 bytes).
+- **macOS:** Go's `os.UserConfigDir()` (`~/Library/Application Support/webtile/focus`) and `os.UserCacheDir()` (`~/Library/Caches/webtile/focus`) store trust, update-check, managed binaries, and default cache/socket files without silently moving existing user data. Setting `XDG_RUNTIME_DIR` overrides the Unix socket directory when within the 103-byte macOS limit (otherwise Focus falls back to a short `0700` `wtf-<hash>` directory under `$TMPDIR`), and `XDG_CACHE_HOME` overrides Antigravity's pending hook staging folder when set.
+- **Pi isolation:** When an auto-started daemon is launched from inside a Pi session with per-session temp mounts (`PI_DISK_TMP_ACTIVE=1`), Focus scrubs Pi's session temp variables and isolates the daemon's `TMPDIR`/`GOTMPDIR` under `<userCacheDir>/webtile/focus/tmp`.
 
 ## Architecture overview
 
 ```text
 agent, hook, or CLI
-  ├─ stdio MCP: webtile-focus mcp ──┐   starts or joins the shared local daemon
-  ├─ hook / CLI subcommands ────────┤   0600 Unix socket; Windows uses TCP
+  ├─ stdio MCP: webtile-focus mcp ──┐   lazily joins or starts the shared local daemon on first tool call
+  ├─ hook / CLI subcommands ────────┤   0600 Unix socket (103 B macOS / 107 B Linux limit); Windows uses TCP
   └─ HTTP 127.0.0.1:4243 (/mcp,/v1) ┘
                                     ▼
   engine        per-workspace server pool (15 m idle eviction, 64 open-doc LRU),
