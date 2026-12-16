@@ -91,7 +91,8 @@ const (
 	// CodeBareCommandMacOSGUI: the entry's command is a bare name, which an app started from the macOS desktop cannot
 	// resolve, because launchd gives it PATH=/usr/bin:/bin.
 	CodeBareCommandMacOSGUI = "bare_command_macos_gui"
-	// CodeShadowedByPiMCPAdapter: the pi-mcp-adapter package replaces Pi's own MCP support, so mcp.json is not read.
+	// CodeShadowedByPiMCPAdapter: the pi-mcp-adapter package replaces Pi's built-in MCP support; older releases (< 5.0)
+	// and PI_MCP_CONFIG_MODE=exclusive ignore mcp.json, while 5.0+ reads mcp.json with codemode/empty behind the mcp proxy.
 	CodeShadowedByPiMCPAdapter = "shadowed_by_pi_mcp_adapter"
 	// CodeLegacySettingsServers: the entry sits in Claude Code's settings.json, where claude mcp add does not write it.
 	CodeLegacySettingsServers = "legacy_settings_mcpservers"
@@ -217,6 +218,8 @@ type Harness struct {
 	// Skills lists the places that the tool reads the product's skill from, and whether the file exists there.
 	Skills   []Skill   `json:"skills,omitempty"`
 	Findings []Finding `json:"findings,omitempty"`
+	// PiMCPAdapterInstalled reports whether pi-mcp-adapter is configured in Pi's settings.json.
+	PiMCPAdapterInstalled bool `json:"piMcpAdapterInstalled,omitempty"`
 }
 
 // Result is the outcome of one Scan.

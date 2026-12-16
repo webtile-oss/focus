@@ -151,7 +151,8 @@ func TestPiExposureRerunUpdatesAndPiAdapterShadowingReported(t *testing.T) {
 		t.Fatalf("expected idempotent no-op, cmds=%+v stdout:\n%s", h.cmds, stdout)
 	}
 
-	// Seed pi-mcp-adapter + competing LSP plugin and verify scan surfaces both.
+	// Seed pi-mcp-adapter@7.0.1 + competing LSP plugin: direct exposure on >= 5.0 suppresses the
+	// false "invisible" warning while PiMCPAdapterInstalled and competing plugins are still reported.
 	settingsPath := filepath.Join(h.home, ".pi", "agent", "settings.json")
 	if err := os.WriteFile(settingsPath, []byte(`{"packages":["npm:pi-mcp-adapter@7.0.1","npm:pi-lens@1.0.0"]}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -163,26 +164,182 @@ func TestPiExposureRerunUpdatesAndPiAdapterShadowingReported(t *testing.T) {
 			piSt = st
 		}
 	}
-	hasAdapter, hasCompeting := false, false
 	for _, f := range piSt.Findings {
 		if f.Code == harnesscan.CodeShadowedByPiMCPAdapter {
-			hasAdapter = true
+			t.Fatalf("unexpected %s warning for direct exposure on pi-mcp-adapter@7.0.1: %+v", harnesscan.CodeShadowedByPiMCPAdapter, piSt.Findings)
 		}
 	}
-	if piScan := scan.Harness("pi"); piScan != nil {
-		for _, f := range piScan.Findings {
-			if f.Code == harnesscan.CodeCompetingPlugin {
-				hasCompeting = true
+	piScan := scan.Harness("pi")
+	if piScan == nil || !piScan.PiMCPAdapterInstalled {
+		t.Fatalf("expected PiMCPAdapterInstalled=true on pi scan: %+v", piScan)
+	}
+	hasCompeting := false
+	for _, f := range piScan.Findings {
+		if f.Code == harnesscan.CodeCompetingPlugin {
+			hasCompeting = true
+		}
+	}
+	if !hasCompeting {
+		t.Fatalf("expected competing plugin finding in %+v", piScan.Findings)
+	}
+
+	// Re-running setup without --pi-exposure must preserve the user's explicit direct exposure.
+	h.cmds = nil
+	code, stdout, stderr = h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff})
+	if code != ExitOK {
+		t.Fatalf("rerun with direct exposure exit = %d (stderr=%q)", code, stderr)
+	}
+	if len(h.cmds) != 0 || !strings.Contains(stdout, "already added, not touched") {
+		t.Fatalf("setup clobbered explicit direct exposure: cmds=%+v stdout:\n%s", h.cmds, stdout)
+	}
+
+	// Under PI_MCP_CONFIG_MODE=exclusive or legacy < 5.0 pin, adapter shadowing warning IS surfaced.
+	h.envVars["PI_MCP_CONFIG_MODE"] = "exclusive"
+	_, statuses = InspectHarnesses(h.env())
+	hasAdapter := false
+	for _, st := range statuses {
+		if st.Name == "pi" {
+			for _, f := range st.Findings {
+				if f.Code == harnesscan.CodeShadowedByPiMCPAdapter {
+					hasAdapter = true
+				}
 			}
 		}
 	}
-	if !hasAdapter || !hasCompeting {
-		t.Fatalf("expected adapter+competing findings (hasAdapter=%t hasCompeting=%t) in %+v (scan=%+v)", hasAdapter, hasCompeting, piSt.Findings, scan.Harness("pi"))
+	if !hasAdapter {
+		t.Fatalf("expected %s warning under PI_MCP_CONFIG_MODE=exclusive", harnesscan.CodeShadowedByPiMCPAdapter)
 	}
 	_, stdout, _ = h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff})
 	if !strings.Contains(stdout, "pi-mcp-adapter") {
 		t.Fatalf("setup output missing pi-mcp-adapter note:\n%s", stdout)
 	}
+}
+
+func TestPiOptionB1aAdapterAwareExposure(t *testing.T) {
+	seedAdapter := func(t *testing.T, h *fakeHarnessHost, spec string) {
+		t.Helper()
+		settingsPath := filepath.Join(h.home, ".pi", "agent", "settings.json")
+		if err := os.MkdirAll(filepath.Dir(settingsPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(settingsPath, []byte(`{"packages":["`+spec+`"]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("adapter present defaults Focus to --exposure deferred without touching mcp-adapter.json", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "pi")
+		seedAdapter(t, h, "npm:pi-mcp-adapter@7.0.1")
+
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("exit = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+		}
+		if len(h.cmds) != 1 || flagValue(h.cmds[0].args, "--exposure") != "deferred" {
+			t.Fatalf("expected pi mcp add --exposure deferred, got %+v", h.cmds)
+		}
+		adapterPath := filepath.Join(h.home, ".pi", "agent", "mcp-adapter.json")
+		if _, err := os.Stat(adapterPath); !os.IsNotExist(err) {
+			t.Fatalf("setup must never create mcp-adapter.json (err=%v)", err)
+		}
+
+		// After B1a add, scan reports zero shadowed warnings and second run is idempotent.
+		_, statuses := InspectHarnesses(h.env())
+		for _, st := range statuses {
+			if st.Name == "pi" {
+				for _, f := range st.Findings {
+					if f.Code == harnesscan.CodeShadowedByPiMCPAdapter {
+						t.Fatalf("unexpected adapter warning after B1a deferred setup: %+v", st.Findings)
+					}
+				}
+			}
+		}
+		h.cmds = nil
+		code, stdout, stderr = h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitOK || len(h.cmds) != 0 || !strings.Contains(stdout, "already added, not touched") {
+			t.Fatalf("expected idempotent rerun, code=%d stderr=%q cmds=%+v stdout:\n%s", code, stderr, h.cmds, stdout)
+		}
+	})
+
+	t.Run("adapter absent keeps --exposure omitted (codemode default)", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "pi")
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("exit = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+		}
+		if len(h.cmds) != 1 || slices.Contains(h.cmds[0].args, "--exposure") {
+			t.Fatalf("expected --exposure omitted when adapter absent, got %+v", h.cmds)
+		}
+	})
+
+	t.Run("explicit --pi-exposure overrides adapter default and survives later bare reruns", func(t *testing.T) {
+		for _, mode := range []string{"direct", "codemode"} {
+			t.Run(mode, func(t *testing.T) {
+				h := newFakeHarnessHost(t, "pi")
+				seedAdapter(t, h, "npm:pi-mcp-adapter@7.0.1")
+
+				code, _, stderr := h.run(Options{Yes: true, Harness: "pi", PiExposure: mode, Skill: SkillScopeOff, UpdateCheck: "off"})
+				if code != ExitOK {
+					t.Fatalf("exit = %d (stderr=%q)", code, stderr)
+				}
+				if len(h.cmds) != 1 || flagValue(h.cmds[0].args, "--exposure") != mode {
+					t.Fatalf("expected --exposure %s, got %+v", mode, h.cmds)
+				}
+
+				// Bare rerun without --pi-exposure must leave the user's explicit mode intact.
+				h.cmds = nil
+				code, stdout, stderr := h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff, UpdateCheck: "off"})
+				if code != ExitOK || len(h.cmds) != 0 || !strings.Contains(stdout, "already added, not touched") {
+					t.Fatalf("bare rerun clobbered explicit %s: code=%d stderr=%q cmds=%+v stdout:\n%s", mode, code, stderr, h.cmds, stdout)
+				}
+			})
+		}
+	})
+
+	t.Run("existing omitted-exposure entry upgrades to deferred once under adapter and undo stays clean", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "pi")
+		h.writeEntry("pi", h.exePath)
+		seedAdapter(t, h, "npm:pi-mcp-adapter@7.0.1")
+		// Seed a user mcp-adapter.json to confirm setup and --undo never touch it.
+		adapterPath := filepath.Join(h.home, ".pi", "agent", "mcp-adapter.json")
+		adapterOrig := "{\"mcpServers\":{\"other\":{\"command\":\"npx\"}}}\n"
+		if err := os.WriteFile(adapterPath, []byte(adapterOrig), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Bare setup updates omitted-exposure entry to deferred for pi-mcp-adapter.
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "pi", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("upgrade exit = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+		}
+		if len(h.cmds) != 1 || flagValue(h.cmds[0].args, "--exposure") != "deferred" {
+			t.Fatalf("expected upgrade to --exposure deferred, got %+v", h.cmds)
+		}
+
+		// Explicit --pi-exposure direct updates deferred -> direct.
+		h.cmds = nil
+		code, stdout, stderr = h.run(Options{Yes: true, Harness: "pi", PiExposure: "direct", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitOK || len(h.cmds) != 1 || flagValue(h.cmds[0].args, "--exposure") != "direct" {
+			t.Fatalf("expected deferred->direct update, code=%d stderr=%q cmds=%+v stdout:\n%s", code, stderr, h.cmds, stdout)
+		}
+
+		// --undo removes via pi mcp remove and never touches user mcp-adapter.json.
+		h.cmds = nil
+		code, _, stderr = h.run(Options{Yes: true, Undo: true, Harness: "pi", Skill: SkillScopeOff})
+		if code != ExitOK {
+			t.Fatalf("undo exit = %d (stderr=%q)", code, stderr)
+		}
+		if h.registered["pi"] {
+			t.Fatal("pi still registered after undo")
+		}
+		gotAdapter, err := os.ReadFile(adapterPath) //nolint:gosec // G304: test fixture in t.TempDir.
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotAdapter) != adapterOrig {
+			t.Fatalf("mcp-adapter.json was modified:\ngot:  %q\nwant: %q", string(gotAdapter), adapterOrig)
+		}
+	})
 }
 
 func TestDarwinAbsolutePathPreservesSymlinksAndSkillUsesBareName(t *testing.T) {

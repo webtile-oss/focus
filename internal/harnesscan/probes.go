@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -372,18 +373,26 @@ func (s *scanner) scanPi(h *Harness) {
 		Extensions []json.RawMessage `json:"extensions"`
 	}
 	adapterInstalled := false
+	adapterLegacyPin := false
 	if s.readJSON(h, settings, &st, false) {
 		for _, raw := range append(append([]json.RawMessage{}, st.Packages...), st.Extensions...) {
 			name := packageName(raw)
+			if strings.HasPrefix(strings.TrimSpace(name), "-") {
+				continue
+			}
 			if strings.Contains(strings.ToLower(name), "pi-mcp-adapter") {
 				adapterInstalled = true
+				if major, ok := piMCPAdapterVersionPin(name); ok && major < 5 {
+					adapterLegacyPin = true
+				}
 				continue
 			}
 			s.addCompeting(h, name, "plugin", settings)
 		}
 	}
+	h.PiMCPAdapterInstalled = adapterInstalled
 	if adapterInstalled {
-		s.checkPiAdapter(h, dir, mcp)
+		s.checkPiAdapter(h, dir, mcp, adapterLegacyPin)
 	}
 	if entries, err := os.ReadDir(filepath.Join(dir, "extensions")); err == nil {
 		for _, e := range entries {
@@ -408,9 +417,39 @@ func (s *scanner) scanPi(h *Harness) {
 	s.addSkill(h, s.skillPath(s.home(".agents", "skills")))
 }
 
-// checkPiAdapter reports that pi-mcp-adapter replaces Pi's own MCP support: live sessions read mcp-adapter.json, so an
-// entry in mcp.json is not seen. It reads the adapter file for the product's entry.
-func (s *scanner) checkPiAdapter(h *Harness, dir, mcp string) {
+// piMCPAdapterVersionPin extracts the pinned major version after "pi-mcp-adapter@", accepting
+// optional semver prefixes (v, ^, ~, =). Returns (0, false) when unpinned or non-numeric.
+func piMCPAdapterVersionPin(spec string) (int, bool) {
+	_, rest, ok := strings.Cut(strings.ToLower(spec), "pi-mcp-adapter")
+	if !ok {
+		return 0, false
+	}
+	if !strings.HasPrefix(rest, "@") {
+		return 0, false
+	}
+	ver := strings.TrimLeft(rest[1:], "v^~=")
+	end := 0
+	for end < len(ver) && ver[end] >= '0' && ver[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0, false
+	}
+	if end < len(ver) && ver[end] != '.' && ver[end] != '-' && ver[end] != '+' {
+		return 0, false
+	}
+	major, err := strconv.Atoi(ver[:end])
+	if err != nil {
+		return 0, false
+	}
+	return major, true
+}
+
+// checkPiAdapter inspects pi-mcp-adapter's configuration and reports how it interacts with Pi's
+// mcp.json. pi-mcp-adapter >= 5.0 reads mcp.json unless PI_MCP_CONFIG_MODE=exclusive is set,
+// translating exposure "direct" and "deferred" into first-class/search-activated tools and leaving
+// empty/"codemode" behind the mcp proxy; older < 5.0 releases ignore mcp.json completely.
+func (s *scanner) checkPiAdapter(h *Harness, dir, mcp string, legacyPin bool) {
 	adapter := filepath.Join(dir, "mcp-adapter.json")
 	var doc struct {
 		MCPServers map[string]json.RawMessage `json:"mcpServers"`
@@ -424,7 +463,28 @@ func (s *scanner) checkPiAdapter(h *Harness, dir, mcp string) {
 	if listed {
 		return
 	}
-	s.add(h, CodeShadowedByPiMCPAdapter, SeverityWarn, adapter, "the pi-mcp-adapter package is installed, so Pi sessions read "+adapter+" and not "+mcp+", and "+s.p.ServerKey+" is not listed there. A server added with pi mcp add is invisible to a live session until it is added to the adapter configuration")
+	if strings.EqualFold(s.getenv("PI_MCP_CONFIG_MODE"), "exclusive") {
+		s.add(h, CodeShadowedByPiMCPAdapter, SeverityWarn, adapter,
+			"the pi-mcp-adapter package is installed with PI_MCP_CONFIG_MODE=exclusive, so Pi sessions read only "+adapter+" and ignore "+mcp+", and "+s.p.ServerKey+" is not listed there. Unset PI_MCP_CONFIG_MODE or add "+s.p.ServerKey+" in /mcp-adapter")
+		return
+	}
+	if legacyPin {
+		s.add(h, CodeShadowedByPiMCPAdapter, SeverityWarn, adapter,
+			"the pi-mcp-adapter package is installed (older than 5.0), so Pi sessions read "+adapter+" and ignore "+mcp+", and "+s.p.ServerKey+" is not listed there. Upgrade pi-mcp-adapter to 5.0 or newer, or add "+s.p.ServerKey+" in /mcp-adapter")
+		return
+	}
+	user := h.User()
+	if user != nil {
+		switch strings.ToLower(strings.TrimSpace(user.Exposure)) {
+		case "direct", "deferred", "hidden":
+			return
+		}
+		s.add(h, CodeShadowedByPiMCPAdapter, SeverityWarn, adapter,
+			"the pi-mcp-adapter package is installed: pi-mcp-adapter 5.0+ reads "+mcp+", where "+s.p.ServerKey+" uses proxy-only exposure (codemode is not auto-enabled), while older releases (< 5.0) ignore "+mcp+". Run "+s.p.Binary+" setup --harness pi --pi-exposure direct (or deferred) or configure it in /mcp-adapter")
+		return
+	}
+	s.add(h, CodeShadowedByPiMCPAdapter, SeverityInfo, adapter,
+		"the pi-mcp-adapter package is installed: pi-mcp-adapter 5.0+ reads "+mcp+" (use --pi-exposure direct or deferred for first-class tools), while older releases (< 5.0) read only "+adapter)
 }
 
 // packageName returns the name of a Pi settings package or extension entry, which is a string or an object with a source.
