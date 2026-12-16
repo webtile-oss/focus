@@ -51,8 +51,9 @@ type setupTool struct {
 	cursorFallback bool
 	// next is the post-setup user instruction printed when connected.
 	next string
-	// verifiedAdd snapshots global config files before add, verifies every installed copy of the tool
-	// can read the result, and restores the previous files if any copy rejects it.
+	// verifiedAdd snapshots global config files before add, verifies that the active copy of the tool
+	// can read the result (restoring the previous files if it cannot), and reports any incompatible or
+	// failing secondary copies as advisory notes.
 	verifiedAdd bool
 }
 
@@ -240,8 +241,8 @@ func opencodeGate(ctx context.Context, env Env, dir, bin string) (string, error)
 	if errMajor != nil || errMinor != nil {
 		return fmt.Sprintf("could not read the opencode version from %q", ver), nil //nolint:nilerr // unparseable version is reported as a human-readable skip reason rather than an error.
 	}
-	if major < opencodeMinMajor || (major == opencodeMinMajor && minor < opencodeMinMinor) {
-		return fmt.Sprintf("opencode %s is older than %d.%d; upgrade it with opencode upgrade and run %s setup again", ver, opencodeMinMajor, opencodeMinMinor, brand.BinaryName), nil
+	if !opencodeSupportsAdd(major, minor) {
+		return fmt.Sprintf("%s is older than %d.%d; upgrade it with opencode upgrade and run %s setup again", opencodeLabel(ver), opencodeMinMajor, opencodeMinMinor, brand.BinaryName), nil
 	}
 	return "", nil
 }

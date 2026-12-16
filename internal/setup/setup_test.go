@@ -24,6 +24,7 @@ import (
 type recordedCmd struct {
 	dir     string
 	bin     string
+	binPath string
 	args    []string
 	environ []string
 }
@@ -44,10 +45,13 @@ type fakeHarnessHost struct {
 
 	installed map[string]bool
 	// state tracks whether each harness currently has webtile-focus in its managed scope.
-	registered      map[string]bool
-	opencodeVersion string
-	opencodeRejects func(bin string) string
-	terminalInput   *string
+	registered        map[string]bool
+	opencodeVersion   string
+	opencodeVersionOf func(bin string) string
+	opencodeRejects   func(bin string) string
+	opencodeDebugOf   func(bin string, args []string, path string) (CommandResult, bool)
+	opencodeAddPath   string
+	terminalInput     *string
 
 	cmds []recordedCmd
 }
@@ -161,6 +165,9 @@ func (h *fakeHarnessHost) entryFileFor(tool string, getenv func(string) string) 
 	case "pi":
 		return filepath.Join(dirOr("PI_CODING_AGENT_DIR", filepath.Join(h.home, ".pi", "agent")), "mcp.json")
 	case "opencode":
+		if v := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); v != "" && filepath.IsAbs(v) {
+			return filepath.Join(v, "opencode", "opencode.json")
+		}
 		return filepath.Join(h.home, ".config", "opencode", "opencode.json")
 	default:
 		h.t.Fatalf("no entry file for %q", tool)
@@ -217,7 +224,7 @@ func envLookup(environ []string) func(string) string {
 
 func (h *fakeHarnessHost) runCommand(_ context.Context, dir, bin string, args, environ []string) (CommandResult, error) {
 	name := filepath.Base(bin)
-	h.cmds = append(h.cmds, recordedCmd{dir: dir, bin: name, args: slices.Clone(args), environ: slices.Clone(environ)})
+	h.cmds = append(h.cmds, recordedCmd{dir: dir, bin: name, binPath: bin, args: slices.Clone(args), environ: slices.Clone(environ)})
 	getenv := envLookup(environ)
 
 	switch name {
@@ -326,13 +333,25 @@ func (h *fakeHarnessHost) handlePi(args []string, getenv func(string) string) Co
 
 func (h *fakeHarnessHost) handleOpencode(bin string, args []string, getenv func(string) string) CommandResult {
 	path := h.entryFileFor("opencode", getenv)
+	if h.opencodeAddPath != "" {
+		path = h.opencodeAddPath
+	}
 	if len(args) == 1 && args[0] == "--version" {
-		return CommandResult{Stdout: h.opencodeVersion + "\n"}
+		ver := h.opencodeVersion
+		if h.opencodeVersionOf != nil {
+			ver = h.opencodeVersionOf(bin)
+		}
+		return CommandResult{Stdout: ver + "\n"}
 	}
 	if len(args) >= 2 && args[0] == "debug" && args[1] == "config" {
 		if h.opencodeRejects != nil {
 			if msg := h.opencodeRejects(bin); msg != "" {
 				return CommandResult{Stderr: msg, ExitCode: 1}
+			}
+		}
+		if h.opencodeDebugOf != nil {
+			if res, ok := h.opencodeDebugOf(bin, args, path); ok {
+				return res
 			}
 		}
 		data, err := os.ReadFile(path) //nolint:gosec // G304: test fixture config.

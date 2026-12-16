@@ -296,8 +296,9 @@ type setupPlan struct {
 
 // setupStep is one command or file mutation in a setupPlan.
 type setupStep struct {
-	show string
-	run  func(ctx context.Context) error
+	show     string
+	run      func(ctx context.Context) error
+	runNotes func(ctx context.Context) ([]string, error)
 }
 
 // isolatedFolder creates the empty temporary working directory lazily on the first harness CLI
@@ -677,7 +678,7 @@ func applySetupPlans(ctx context.Context, plans []setupPlan, undo bool, stdout, 
 		if p.state != setupChange {
 			continue
 		}
-		err := runSetupSteps(ctx, p.steps)
+		notes, err := runSetupSteps(ctx, p.steps)
 		skip, skipped := errors.AsType[*setupSkipError](err)
 		switch {
 		case skipped:
@@ -695,8 +696,10 @@ func applySetupPlans(ctx context.Context, plans []setupPlan, undo bool, stdout, 
 			_, _ = fmt.Fprintf(stdout, "%s: removed\n", p.label)
 		case p.verb == "update":
 			_, _ = fmt.Fprintf(stdout, "%s: updated\n", p.label)
+			writeApplyNotes(stdout, notes)
 		default:
 			_, _ = fmt.Fprintf(stdout, "%s: added\n", p.label)
+			writeApplyNotes(stdout, notes)
 		}
 	}
 	return failures
@@ -921,7 +924,7 @@ func (r setupRun) planTool(tool setupTool) setupPlan {
 		}
 		p.state, p.verb = setupChange, "remove"
 		p.detail = note
-		p.steps = []setupStep{r.commandStep(tool, bin, "remove", tool.removeArgs)}
+		p.steps = []setupStep{r.commandStep(tool, h, bin, "remove", tool.removeArgs)}
 		return p
 	}
 	if user != nil {
@@ -995,7 +998,7 @@ func (r setupRun) planRegistered(tool setupTool, h *harnesscan.Harness, bin stri
 }
 
 func (r setupRun) addSteps(tool setupTool, h *harnesscan.Harness, bin string) []setupStep {
-	steps := []setupStep{r.commandStep(tool, bin, "add", r.toolAddArgs(tool))}
+	steps := []setupStep{r.commandStep(tool, h, bin, "add", r.toolAddArgs(tool))}
 	if tool.forwardEnv {
 		steps = append(steps, r.forwardEnvStep(h))
 	}
@@ -1007,7 +1010,7 @@ func (r setupRun) repairSteps(tool setupTool, h *harnesscan.Harness, bin string)
 	if !tool.removeFirst || tool.removeArgs == nil {
 		return steps
 	}
-	remove := r.commandStep(tool, bin, "remove", tool.removeArgs)
+	remove := r.commandStep(tool, h, bin, "remove", tool.removeArgs)
 	return append([]setupStep{{
 		show: remove.show,
 		run: func(ctx context.Context) error {
@@ -1058,7 +1061,7 @@ func (r setupRun) planDry(tool setupTool, h *harnesscan.Harness, bin string) set
 		p.verb = "remove"
 	}
 	p.detail = "whether " + setupServerName + " is already registered is checked on a real run"
-	p.steps = []setupStep{r.commandStep(tool, bin, p.verb, args)}
+	p.steps = []setupStep{r.commandStep(tool, h, bin, p.verb, args)}
 	if tool.forwardEnv && !r.undo {
 		p.steps = append(p.steps, r.forwardEnvStep(h))
 	}
@@ -1165,9 +1168,9 @@ func removeSetupFolder(stderr io.Writer, dir string) {
 }
 
 // commandStep returns the setupStep that runs args with bin in the lazily created isolated folder.
-func (r setupRun) commandStep(tool setupTool, bin, verb string, args []string) setupStep {
+func (r setupRun) commandStep(tool setupTool, h *harnesscan.Harness, bin, verb string, args []string) setupStep {
 	if verb == "add" && tool.verifiedAdd {
-		return r.verifiedAddStep(tool, bin, args)
+		return r.verifiedAddStep(tool, h, bin, args)
 	}
 	return setupStep{
 		show: quoteCommand(append([]string{tool.bin}, args...)),
@@ -1195,35 +1198,42 @@ func (r setupRun) commandStep(tool setupTool, bin, verb string, args []string) s
 	}
 }
 
-// verifiedAddStep snapshots opencode global configs before add, verifies every installed copy can
-// read the updated config, and restores the previous files on any error.
-func (r setupRun) verifiedAddStep(tool setupTool, bin string, args []string) setupStep {
+// verifiedAddStep snapshots opencode global configs before add, verifies that the active opencode
+// binary can read the updated config and see the server, and restores the previous files if the
+// active binary fails. Secondary opencode copies are checked non-fatally and returned as advisory
+// notes without rolling back a verified active binary.
+func (r setupRun) verifiedAddStep(tool setupTool, h *harnesscan.Harness, bin string, args []string) setupStep {
+	var scanned []harnesscan.Binary
+	if h != nil {
+		scanned = h.Binaries
+	}
 	return setupStep{
 		show: quoteCommand(append([]string{tool.bin}, args...)),
-		run: func(ctx context.Context) error {
+		runNotes: func(ctx context.Context) ([]string, error) {
 			dir, err := r.isolated.path()
 			if err != nil {
-				return err
+				return nil, err
 			}
 			files := opencodeConfigFiles(r.env)
 			snaps, err := snapshotFiles(files)
 			if err != nil {
-				return fmt.Errorf("back up the %s config before adding: %w", tool.bin, err)
+				return nil, fmt.Errorf("back up the %s config before adding: %w", tool.bin, err)
 			}
 			res, err := r.env.runCommand(ctx, dir, bin, args)
 			if err == nil && res.ExitCode != 0 {
 				err = res.describe(fmt.Sprintf("%s exited with status %d", tool.bin, res.ExitCode))
 			}
+			var warnings []string
 			if err == nil {
-				err = verifyOpencodeReaders(ctx, r.env, dir, opencodeBinaries(r.env, bin))
+				warnings, err = verifyOpencodeReaders(ctx, r.env, dir, opencodeBinaries(r.env, bin, scanned))
 			}
 			if err == nil {
-				return nil
+				return warnings, nil
 			}
 			if rerr := restoreFiles(snaps); rerr != nil {
-				return errors.Join(err, fmt.Errorf("restoring the %s config also failed: %w", tool.bin, rerr))
+				return nil, errors.Join(err, fmt.Errorf("restoring the %s config also failed: %w", tool.bin, rerr))
 			}
-			return fmt.Errorf("%w (setup restored the previous %s config)", err, tool.bin)
+			return nil, fmt.Errorf("%w (setup restored the previous %s config)", err, tool.bin)
 		},
 	}
 }
@@ -1258,14 +1268,32 @@ func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep
 	}
 }
 
-// runSetupSteps executes steps sequentially and stops at the first error.
-func runSetupSteps(ctx context.Context, steps []setupStep) error {
+// runSetupSteps executes steps sequentially, collecting any post-apply advisory notes, and stops at
+// the first error.
+func runSetupSteps(ctx context.Context, steps []setupStep) ([]string, error) {
+	var notes []string
 	for _, step := range steps {
+		if step.runNotes != nil {
+			stepNotes, err := step.runNotes(ctx)
+			if err != nil {
+				return nil, err
+			}
+			notes = append(notes, stepNotes...)
+			continue
+		}
 		if err := step.run(ctx); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return notes, nil
+}
+
+// writeApplyNotes prints post-apply advisory notes with the same 4-space indentation as plan notes
+// so installer summary parsers leave the harness status line intact.
+func writeApplyNotes(w io.Writer, notes []string) {
+	for _, note := range notes {
+		_, _ = fmt.Fprintf(w, "    note: %s\n", note)
+	}
 }
 
 // countSetupState counts plans currently in state.
