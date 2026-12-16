@@ -34,8 +34,20 @@ func TestDoctorHarnessScanReportsBrokenAsFailAndIncludesScanJSON(t *testing.T) {
 		[]byte(`{"mcpServers":{"webtile-focus":{"command":"/does/not/exist/webtile-focus","args":["mcp"]}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Pi has pi-mcp-adapter -> WARN finding, included in report.Scan.
+	// Pi has webtile-focus with empty (proxy-only) exposure + pi-mcp-adapter@7.0.1 -> WARN finding, included in report.Scan.
 	if err := os.MkdirAll(filepath.Join(home, ".pi", "agent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	focusBin := filepath.Join(binDir, "webtile-focus")
+	if err := os.WriteFile(focusBin, []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // G306: test bin.
+		t.Fatal(err)
+	}
+	focusJSON, err := json.Marshal(focusBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".pi", "agent", "mcp.json"),
+		[]byte(`{"mcpServers":{"webtile-focus":{"command":`+string(focusJSON)+`,"args":["mcp"]}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".pi", "agent", "settings.json"),
