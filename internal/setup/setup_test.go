@@ -1281,3 +1281,108 @@ func TestDecodeCursorMCPAndBackupSecurity(t *testing.T) {
 		}
 	})
 }
+
+func TestStripANSIAndRelayedCLIOutput(t *testing.T) {
+	t.Run("stripANSI removes CSI, OSC, and ESC sequences while keeping plain brackets", func(t *testing.T) {
+		tests := []struct {
+			name string
+			in   string
+			want string
+		}{
+			{
+				name: "plain text unchanged",
+				in:   "plain [91m [mcp_servers.webtile-focus] text",
+				want: "plain [91m [mcp_servers.webtile-focus] text",
+			},
+			{
+				name: "opencode colored error banner",
+				in:   "\x1b[91m\x1b[1mError: \x1b[0mConfiguration file is invalid",
+				want: "Error: Configuration file is invalid",
+			},
+			{
+				name: "256-color and private mode CSI",
+				in:   "\x1b[?25l\x1b[38;5;196mfailed\x1b[0m\x1b[?25h",
+				want: "failed",
+			},
+			{
+				name: "OSC hyperlink with BEL and ST terminators",
+				in:   "\x1b]8;;https://example.com\x07docs\x1b]8;;\x07 and \x1b]0;title\x1b\\ok",
+				want: "docs and ok",
+			},
+			{
+				name: "charset and 2-byte ESC",
+				in:   "\x1b(Bhello\x1bM world",
+				want: "hello world",
+			},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := stripANSI(tc.in); got != tc.want {
+					t.Errorf("stripANSI(%q) = %q, want %q", tc.in, got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("CommandResult.describe strips ANSI and falls back to stdout when stderr is ANSI-only", func(t *testing.T) {
+		res := CommandResult{
+			Stderr: "\x1b[91m\x1b[1mError: \x1b[0mInvalid input\n",
+		}
+		got := res.describe("opencode exited with status 1").Error()
+		want := "opencode exited with status 1: Error: Invalid input"
+		if got != want {
+			t.Fatalf("describe = %q, want %q", got, want)
+		}
+
+		resFallback := CommandResult{
+			Stderr: "\x1b[0m  \n",
+			Stdout: "\x1b[31mbad config\x1b[0m",
+		}
+		gotFallback := resFallback.describe("opencode exited with status 1").Error()
+		wantFallback := "opencode exited with status 1: bad config"
+		if gotFallback != wantFallback {
+			t.Fatalf("describe fallback = %q, want %q", gotFallback, wantFallback)
+		}
+	})
+
+	t.Run("firstLines strips ANSI and skips ANSI-only blank lines", func(t *testing.T) {
+		raw := "\x1b[0m\n\x1b[91m\x1b[1mError: \x1b[0mConfig invalid\n\x1b[33mInvalid input mcp.servers.type\x1b[0m\nthird line\n"
+		got := firstLines(raw, 2)
+		want := "Error: Config invalid; Invalid input mcp.servers.type"
+		if got != want {
+			t.Fatalf("firstLines = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("relayed CLI failure in setup Run strips ANSI from stderr", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "opencode")
+		h.opencodeRejects = func(string) string {
+			return "\x1b[91m\x1b[1mError: \x1b[0mInvalid input mcp.servers.type"
+		}
+		code, _, stderr := h.run(Options{Yes: true, Harness: "opencode", Skill: SkillScopeOff})
+		if code != ExitFailure {
+			t.Fatalf("exit code = %d, want %d", code, ExitFailure)
+		}
+		if strings.Contains(stderr, "\x1b") || strings.Contains(stderr, "[91m") {
+			t.Fatalf("stderr leaked ANSI escapes: %q", stderr)
+		}
+		if !strings.Contains(stderr, "Error: Invalid input mcp.servers.type") {
+			t.Fatalf("stderr missing stripped error text: %q", stderr)
+		}
+	})
+
+	t.Run("opencodeGate strips ANSI from version output", func(t *testing.T) {
+		h := newFakeHarnessHost(t, "opencode")
+		h.opencodeVersion = "\x1b[32m2.2.9\x1b[0m"
+		code, stdout, stderr := h.run(Options{Yes: true, Harness: "opencode", Skill: SkillScopeOff, UpdateCheck: "off"})
+		if code != ExitOK {
+			t.Fatalf("exit code = %d (stderr=%q)", code, stderr)
+		}
+		if strings.Contains(stdout, "\x1b") || strings.Contains(stdout, "[32m") {
+			t.Fatalf("stdout leaked ANSI escapes: %q", stdout)
+		}
+		if !strings.Contains(stdout, "opencode 2.2.9 is older than 2.3") {
+			t.Fatalf("stdout missing stripped version message:\n%s", stdout)
+		}
+	})
+}

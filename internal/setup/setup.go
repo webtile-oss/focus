@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -76,11 +77,24 @@ type CommandResult struct {
 	ExitCode int
 }
 
-// describe returns an error naming reason with the command's own diagnostic text (stderr preferred).
+// ansiEscapePattern matches ANSI CSI, OSC, and ESC control sequences emitted by terminal-oriented
+// harness CLIs so relayed error messages remain readable in plain logs and summaries.
+var ansiEscapePattern = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[ -/]+[@-~]|[@-Z\\-_])`)
+
+// stripANSI removes ANSI terminal escape sequences from s.
+func stripANSI(s string) string {
+	if !strings.ContainsRune(s, '\x1b') {
+		return s
+	}
+	return ansiEscapePattern.ReplaceAllString(s, "")
+}
+
+// describe returns an error naming reason with the command's own diagnostic text (stderr preferred),
+// stripped of ANSI escape sequences.
 func (r CommandResult) describe(reason string) error {
-	text := strings.TrimSpace(r.Stderr)
+	text := strings.TrimSpace(stripANSI(r.Stderr))
 	if text == "" {
-		text = strings.TrimSpace(r.Stdout)
+		text = strings.TrimSpace(stripANSI(r.Stdout))
 	}
 	if text == "" {
 		return errors.New(reason)
@@ -1166,7 +1180,7 @@ func (r setupRun) commandStep(tool setupTool, bin, verb string, args []string) s
 			if err != nil {
 				return err
 			}
-			output := res.Stdout + res.Stderr
+			output := stripANSI(res.Stdout + res.Stderr)
 			if verb == "add" && tool.addedText != "" && strings.Contains(output, tool.addedText) {
 				return errAlreadyAdded
 			}

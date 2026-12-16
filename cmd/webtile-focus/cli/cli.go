@@ -160,6 +160,8 @@ func Execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	global.SetOutput(io.Discard)
 	helpShort := global.Bool("h", false, "show usage")
 	helpLong := global.Bool("help", false, "show usage")
+	versionShort := global.Bool("v", false, "print version")
+	versionLong := global.Bool("version", false, "print version")
 
 	if err := global.Parse(args); err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
@@ -168,6 +170,9 @@ func Execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if *helpShort || *helpLong {
 		printUsage(stdout)
 		return exitOK
+	}
+	if *versionShort || *versionLong {
+		return runVersion(global.Args(), stdout, stderr)
 	}
 
 	rest := global.Args()
@@ -189,7 +194,7 @@ func dispatch(name string, args []string, stdin io.Reader, stdout, stderr io.Wri
 	return exitUsage
 }
 
-// runVersion implements "webtile-focus version".
+// runVersion implements "webtile-focus version", "--version", and "-v".
 func runVersion(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		_, _ = fmt.Fprintf(stderr, "Usage:\n  %s version\n", brand.BinaryName)

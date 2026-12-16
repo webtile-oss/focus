@@ -230,7 +230,7 @@ func opencodeGate(ctx context.Context, env Env, dir, bin string) (string, error)
 	if res.ExitCode != 0 {
 		return "", res.describe("opencode --version failed")
 	}
-	ver := strings.TrimSpace(res.Stdout)
+	ver := strings.TrimSpace(stripANSI(res.Stdout))
 	match := versionPattern.FindStringSubmatch(ver)
 	if match == nil {
 		return fmt.Sprintf("could not read the opencode version from %q", ver), nil

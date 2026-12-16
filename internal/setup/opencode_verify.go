@@ -137,7 +137,7 @@ func opencodeMajor(ctx context.Context, env Env, dir, bin string) (int, string) 
 	if err != nil || res.ExitCode != 0 {
 		return 0, ""
 	}
-	ver := strings.TrimSpace(res.Stdout)
+	ver := strings.TrimSpace(stripANSI(res.Stdout))
 	match := versionPattern.FindStringSubmatch(ver)
 	if match == nil {
 		return 0, ver
@@ -202,7 +202,7 @@ func opencodeListsServer(res CommandResult) (bool, error) {
 		}
 		return false
 	}
-	out := strings.TrimSpace(res.Stdout)
+	out := strings.TrimSpace(stripANSI(res.Stdout))
 	if strings.HasPrefix(out, "[") {
 		var sources []struct {
 			Info mcpHolder `json:"info"`
@@ -224,10 +224,10 @@ func opencodeListsServer(res CommandResult) (bool, error) {
 	return has(cfg), nil
 }
 
-// firstLines returns the first n non-empty lines of s, joined with "; ".
+// firstLines returns the first n non-empty lines of s, stripped of ANSI escape sequences, joined with "; ".
 func firstLines(s string, n int) string {
 	var lines []string
-	for line := range strings.SplitSeq(s, "\n") {
+	for line := range strings.SplitSeq(stripANSI(s), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
