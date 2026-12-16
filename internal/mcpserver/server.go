@@ -3,9 +3,10 @@
 // symbols, and workspace_status) backed by an engine.Backend, and accepts additional pluggable
 // Feature modules through Options.ExtraFeatures.
 //
-// Every tool returns one text content item holding a minified unescaped JSON envelope. Failures
-// set isError and carry {"success":false,"code":...,"error":...}. Stdout carries only JSON-RPC
-// frames; logs go to slog.
+// Every tool returns one text content item holding a minified unescaped JSON envelope and, on
+// success for object envelopes, a matching structuredContent payload. Failures set isError and
+// carry {"success":false,"code":...,"error":...}. Stdout carries only JSON-RPC frames; logs go
+// to slog.
 package mcpserver
 
 import (
@@ -19,9 +20,10 @@ import (
 )
 
 // DefaultInstructions are sent to MCP clients during initialization when Options.Instructions is empty.
-const DefaultInstructions = "Use Webtile Focus for semantic code intelligence backed by real language servers: " +
-	"compiler/type diagnostics after edits, go-to-definition, workspace references, hover types/docs, and document or workspace symbol search. " +
-	"Keep using rg/grep for literal text, comments, config keys, log messages, or regex searches. " +
+// Tool names and primary triggers are front-loaded within the first 220 characters so harnesses that
+// truncate deferred MCP instructions still surface them.
+const DefaultInstructions = "Webtile Focus LSP tools: diagnostics, definition, references, hover, symbols, workspace_status. " +
+	"Run diagnostics after edits; use definition/references/hover/symbols for code structure (keep rg/grep for literal text). " +
 	"Address symbols by {file, line, symbol} (1-based line; column is optional). " +
 	"For diagnostics, treat status='unknown' as unverified rather than clean."
 

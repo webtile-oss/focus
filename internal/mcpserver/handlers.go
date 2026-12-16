@@ -460,7 +460,13 @@ func invoke(ctx context.Context, logger *slog.Logger, tool string, run ToolFunc,
 		logger.ErrorContext(ctx, "mcp tool failed to marshal result", "tool", tool, "err", err)
 		return failure(ferr.New(ferr.CodeInternal, internalMessage))
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}
+	res := &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: string(body)}},
+	}
+	if len(body) > 0 && body[0] == '{' {
+		res.StructuredContent = envelope
+	}
+	return res
 }
 
 // marshalText encodes v as minified JSON without HTML escaping (<, >, & remain literal for models).

@@ -217,8 +217,12 @@ func callTool(t *testing.T, session *mcp.ClientSession, name, arguments string) 
 
 func textOf(t *testing.T, result *mcp.CallToolResult) string {
 	t.Helper()
-	if result.StructuredContent != nil {
-		t.Errorf("StructuredContent = %v, want nil", result.StructuredContent)
+	if result.IsError {
+		if result.StructuredContent != nil {
+			t.Errorf("StructuredContent = %v, want nil on error", result.StructuredContent)
+		}
+	} else if result.StructuredContent == nil {
+		t.Errorf("StructuredContent = nil, want non-nil on success")
 	}
 	if len(result.Content) != 1 {
 		t.Fatalf("len(Content) = %d, want 1", len(result.Content))

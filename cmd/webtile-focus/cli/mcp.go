@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 
 	"github.com/webtile-oss/focus/internal/brand"
 	"github.com/webtile-oss/focus/internal/engine"
+	"github.com/webtile-oss/focus/internal/ferr"
 	"github.com/webtile-oss/focus/internal/mcpserver"
 	"github.com/webtile-oss/focus/internal/selfupdate"
 	"github.com/webtile-oss/focus/internal/trust"
@@ -80,17 +82,111 @@ func executeMCP(
 	}
 
 	notifier := newReleaseNotifier(cfg.UpdateCheck, logger)
-	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		if ctx.Err() != nil {
-			return exitOK
-		}
-		return exitFailure
-	}
-	defer func() { _ = closeBackend() }()
+	rtExplicit := explicitRuntimeFlags(fs)
+	lazy := newLazyBackend(func(callCtx context.Context) (engine.Backend, func() error, error) {
+		return connectBackend(callCtx, settings, cfg, rtExplicit, logger)
+	})
+	defer func() { _ = lazy.Close() }()
 
-	return serveMCPStdio(ctx, withLaunchWorkspace(backend, logger), logger, notifier, stdin, stdout, stderr)
+	return serveMCPStdio(ctx, withLaunchWorkspace(lazy, logger), logger, notifier, stdin, stdout, stderr)
+}
+
+// lazyBackend defers connecting to (or auto-starting) the daemon until the first tool call so
+// initialize and tools/list never spawn a background daemon.
+type lazyBackend struct {
+	mu      sync.Mutex
+	connect func(context.Context) (engine.Backend, func() error, error)
+	backend engine.Backend
+	closeFn func() error
+	closed  bool
+}
+
+var _ engine.Backend = (*lazyBackend)(nil)
+
+func newLazyBackend(connect func(context.Context) (engine.Backend, func() error, error)) *lazyBackend {
+	return &lazyBackend{connect: connect}
+}
+
+func (l *lazyBackend) resolve(ctx context.Context) (engine.Backend, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return nil, ferr.New(ferr.CodeDaemonUnavailable, "backend closed")
+	}
+	if l.backend != nil {
+		return l.backend, nil
+	}
+	b, closeFn, err := l.connect(ctx)
+	if err != nil {
+		if _, ok := ferr.CodeOf(err); ok {
+			return nil, err
+		}
+		return nil, ferr.New(ferr.CodeDaemonUnavailable, err.Error())
+	}
+	l.backend = b
+	l.closeFn = closeFn
+	return b, nil
+}
+
+func (l *lazyBackend) Close() error {
+	l.mu.Lock()
+	l.closed = true
+	closeFn := l.closeFn
+	l.backend = nil
+	l.closeFn = nil
+	l.mu.Unlock()
+	if closeFn != nil {
+		return closeFn()
+	}
+	return nil
+}
+
+func (l *lazyBackend) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest) (*engine.DiagnosticsResult, error) {
+	b, err := l.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return b.Diagnostics(ctx, req)
+}
+
+func (l *lazyBackend) Definition(ctx context.Context, req engine.LocationRequest) (*engine.LocationsResult, error) {
+	b, err := l.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return b.Definition(ctx, req)
+}
+
+func (l *lazyBackend) References(ctx context.Context, req engine.ReferencesRequest) (*engine.LocationsResult, error) {
+	b, err := l.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return b.References(ctx, req)
+}
+
+func (l *lazyBackend) Hover(ctx context.Context, req engine.LocationRequest) (*engine.HoverResult, error) {
+	b, err := l.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return b.Hover(ctx, req)
+}
+
+func (l *lazyBackend) Symbols(ctx context.Context, req engine.SymbolsRequest) (*engine.SymbolsResult, error) {
+	b, err := l.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return b.Symbols(ctx, req)
+}
+
+func (l *lazyBackend) WorkspaceStatus(ctx context.Context, req engine.StatusRequest) (*engine.StatusResult, error) {
+	b, err := l.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return b.WorkspaceStatus(ctx, req)
 }
 
 // mcpGetwd reports the launch directory of this MCP session. Tests replace it.
