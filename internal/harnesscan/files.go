@@ -53,8 +53,7 @@ func (s *scanner) readFile(h *Harness, path string) ([]byte, bool) {
 
 // errText names the cause of a file system error without repeating the path.
 func errText(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		err = pe.Err
 	}
 	return err.Error()
@@ -80,12 +79,10 @@ func (s *scanner) readJSON(h *Harness, path string, dst any, jsonc bool) bool {
 
 // jsonErrorWhere describes where a JSON error is, without quoting the file.
 func jsonErrorWhere(err error) string {
-	var syn *json.SyntaxError
-	if errors.As(err, &syn) {
+	if syn, ok := errors.AsType[*json.SyntaxError](err); ok {
 		return fmt.Sprintf(" (syntax error at byte %d)", syn.Offset)
 	}
-	var typ *json.UnmarshalTypeError
-	if errors.As(err, &typ) {
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
 		return " (a value has an unexpected type)"
 	}
 	return ""

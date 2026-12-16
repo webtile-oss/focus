@@ -69,7 +69,7 @@ func initTestRepo(t *testing.T) (gitBin, dir string) {
 	writeFile(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() {}\n")
 	writeFile(t, filepath.Join(dir, "pkg", "util.go"), "package pkg\n\nfunc Helper() int { return 1 }\n")
 	runTestGit(t, gitBin, dir, "add", "-A")
-	runTestGit(t, gitBin, dir, "commit", "-q", "-m", "initial commit")
+	runTestGit(t, gitBin, dir, "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "initial commit")
 	return gitBin, dir
 }
 

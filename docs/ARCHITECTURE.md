@@ -181,7 +181,7 @@ By default, `diagnostics` checks errors only (`includeWarnings: false`) and runs
 
 To detect every file mutated during an edit or shell command (including `sed -i`, formatters, `mv`, and code generators) without mutating the repository:
 
-- **Git repositories (with at least one commit):** Focus queries `git status` / `git diff` / `git ls-files` read-only with sanitized `GIT_*` environment variables and never writes objects under `.git/objects/`, touches `.git/index`, or creates stashes. Pre- and post-edit working-tree state is tracked per session without mutating repository metadata.
+- **Git repositories (with at least one commit):** Focus copies `HEAD` into a private temporary `GIT_INDEX_FILE` with a private temporary `GIT_OBJECT_DIRECTORY` (reading the repository's objects read-only via `GIT_ALTERNATE_OBJECT_DIRECTORIES`), stages working-tree state into that throwaway directory, and reads `git ls-files --stage -z`. The repository's `.git/index`, `.git/objects/`, working tree, branches, and stash are never written to.
 - **Non-Git workspaces / unborn repos / missing `git`:** Falls back to a bounded directory walk recording `mtime`, `size`, and `SHA-256` digests while skipping `.git`, `node_modules`, `vendor`, `.venv`, `target`, `dist`, and `bin` (capped at `50,000` files, `2 MiB` default content read limit for LCS text capture).
 
 ---

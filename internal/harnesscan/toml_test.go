@@ -92,7 +92,10 @@ func TestParseTOMLSpecialFloats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !math.IsInf(got["a"].(float64), 1) || !math.IsInf(got["b"].(float64), -1) || !math.IsNaN(got["c"].(float64)) {
+	a, okA := got["a"].(float64)
+	b, okB := got["b"].(float64)
+	c, okC := got["c"].(float64)
+	if !okA || !okB || !okC || !math.IsInf(a, 1) || !math.IsInf(b, -1) || !math.IsNaN(c) {
 		t.Fatalf("special floats = %#v", got)
 	}
 }
