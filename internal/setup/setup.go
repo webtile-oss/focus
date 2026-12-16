@@ -413,15 +413,20 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 	}
 
 	plans := make([]setupPlan, 0, len(tools)+len(skillDirSpecs)+len(jsonHookHarnesses)+1)
+	skippedTools := make(map[string]bool, len(tools))
 	for _, tool := range tools {
-		plans = append(plans, run.planTool(tool))
+		tp := run.planTool(tool)
+		if tp.state == setupSkipped {
+			skippedTools[tool.name] = true
+		}
+		plans = append(plans, tp)
 	}
 	plans = append(plans, run.planSkills(tools, skillScope)...)
 	switch {
 	case opts.Undo:
-		plans = append(plans, run.planHooks(tools, false)...)
+		plans = append(plans, run.planHooks(tools, skippedTools, false)...)
 	case hooksMode == hooksOn:
-		plans = append(plans, run.planHooks(tools, true)...)
+		plans = append(plans, run.planHooks(tools, skippedTools, true)...)
 	}
 	writeSetupPlan(stdout, command, env.goos(), plans)
 

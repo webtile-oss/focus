@@ -43,6 +43,7 @@ var jsonHookHarnesses = []jsonHookHarness{
 		file:        "settings.json",
 		preMatcher:  "Edit|Write|MultiEdit|NotebookEdit",
 		postMatcher: "Edit|Write|MultiEdit|NotebookEdit",
+		timeout:     10,
 	},
 	{
 		name:             "agy",
@@ -58,6 +59,7 @@ var jsonHookHarnesses = []jsonHookHarness{
 	{
 		name:        "codex",
 		bin:         "codex",
+		envDirVar:   "CODEX_HOME",
 		dir:         ".codex",
 		file:        "hooks.json",
 		preMatcher:  "apply_patch|Edit|Write",
@@ -66,7 +68,7 @@ var jsonHookHarnesses = []jsonHookHarness{
 	},
 }
 
-var manualHookHarnesses = []string{"pi", "opencode"}
+var manualHookHarnesses = []string{"opencode"}
 
 type hookEntry struct {
 	event   string
@@ -85,16 +87,27 @@ func harnessSelected(tools []setupTool, name string) bool {
 	return false
 }
 
-func (r setupRun) planHooks(tools []setupTool, wire bool) []setupPlan {
+func (r setupRun) planHooks(tools []setupTool, skipped map[string]bool, wire bool) []setupPlan {
 	var plans []setupPlan
 	for _, h := range jsonHookHarnesses {
 		if harnessSelected(tools, h.name) {
-			plans = append(plans, r.planJSONHook(h, wire))
+			plans = append(plans, r.planJSONHook(h, wire, skipped[h.name]))
 		}
+	}
+	if harnessSelected(tools, "pi") {
+		plans = append(plans, r.planPiExtension(wire, skipped["pi"]))
 	}
 	if wire {
 		for _, name := range manualHookHarnesses {
 			if harnessSelected(tools, name) {
+				if skipped[name] {
+					plans = append(plans, setupPlan{
+						label:  harnessLabel(name) + " hooks",
+						state:  setupSkipped,
+						detail: name + " is not installed",
+					})
+					continue
+				}
 				plans = append(plans, r.manualHookPlan(name))
 			}
 		}
@@ -102,8 +115,13 @@ func (r setupRun) planHooks(tools []setupTool, wire bool) []setupPlan {
 	return plans
 }
 
-func (r setupRun) planJSONHook(h jsonHookHarness, wire bool) setupPlan {
+func (r setupRun) planJSONHook(h jsonHookHarness, wire, skipped bool) setupPlan {
 	p := setupPlan{label: harnessLabel(h.name) + " hooks"}
+	if wire && skipped {
+		p.state = setupSkipped
+		p.detail = h.bin + " is not installed"
+		return p
+	}
 	dir := ""
 	if h.envDirVar != "" {
 		dir = r.envConfigDir(h.envDirVar)
@@ -117,13 +135,6 @@ func (r setupRun) planJSONHook(h jsonHookHarness, wire bool) setupPlan {
 		dir = filepath.Join(r.env.Home, h.dir)
 	}
 	path := filepath.Join(dir, h.file)
-	if wire {
-		if _, err := r.env.lookPath(h.bin); err != nil && !hookDirExists(dir) {
-			p.state = setupSkipped
-			p.detail = h.bin + " is not on PATH and " + dir + " does not exist"
-			return p
-		}
-	}
 	file, err := loadCursorMCP(path)
 	if err != nil {
 		return failedPlan(p, err.Error())
@@ -135,7 +146,7 @@ func (r setupRun) planJSONHook(h jsonHookHarness, wire bool) setupPlan {
 			return failedPlan(p, err.Error())
 		}
 	}
-	next, err := h.applyOwned(file.doc, desired)
+	next, shifted, err := h.applyOwned(file.doc, desired)
 	if err != nil {
 		return failedPlan(p, err.Error())
 	}
@@ -148,7 +159,7 @@ func (r setupRun) planJSONHook(h jsonHookHarness, wire bool) setupPlan {
 		}
 		return p
 	}
-	removedOnly, err := h.applyOwned(file.doc, nil)
+	removedOnly, _, err := h.applyOwned(file.doc, nil)
 	if err != nil {
 		return failedPlan(p, err.Error())
 	}
@@ -167,6 +178,9 @@ func (r setupRun) planJSONHook(h jsonHookHarness, wire bool) setupPlan {
 	if wire && h.note != "" {
 		p.detail = path + "; " + h.note
 	}
+	if !wire && h.name == "codex" && shifted {
+		p.notes = append(p.notes, "removing "+brand.BinaryName+" hooks shifts later entries in "+path+"; Codex tracks hook approvals by array index in [hooks.state], so review and re-approve remaining hooks in /hooks")
+	}
 	show := "write " + brand.BinaryName + " hooks to " + path
 	if !wire {
 		show = "remove " + brand.BinaryName + " hooks from " + path
@@ -184,7 +198,7 @@ func (r setupRun) jsonHookStep(h jsonHookHarness, path string, desired []hookEnt
 			if err != nil {
 				return err
 			}
-			updated, err := h.applyOwned(current.doc, desired)
+			updated, _, err := h.applyOwned(current.doc, desired)
 			if err != nil {
 				return err
 			}
@@ -274,7 +288,7 @@ func (r setupRun) manualHookPlan(name string) setupPlan {
 	if err != nil {
 		return failedPlan(p, err.Error())
 	}
-	p.detail = "setup does not write " + name + "'s hook settings; around edits, run " + pre + " and " + post + " from its hook configuration"
+	p.detail = "setup does not write " + name + "'s hook settings; run " + pre + " before edits and " + post + " after edits from its hook configuration"
 	return p
 }
 
@@ -324,7 +338,7 @@ func cloneHookDoc(doc map[string]any) (map[string]any, error) {
 
 func hookObjectField(doc map[string]any, key string) (map[string]any, error) {
 	raw, ok := doc[key]
-	if !ok {
+	if !ok || raw == nil {
 		return map[string]any{}, nil
 	}
 	obj, ok := raw.(map[string]any)
@@ -334,38 +348,88 @@ func hookObjectField(doc map[string]any, key string) (map[string]any, error) {
 	return obj, nil
 }
 
-func (h jsonHookHarness) applyOwned(doc map[string]any, desired []hookEntry) (map[string]any, error) {
+func buildHookHandler(want hookEntry, defaultTimeout int) map[string]any {
+	handler := map[string]any{"type": "command", "command": want.command}
+	effTimeout := want.timeout
+	if effTimeout <= 0 {
+		effTimeout = defaultTimeout
+	}
+	if effTimeout > 0 {
+		handler["timeout"] = json.Number(strconv.Itoa(effTimeout))
+	}
+	return handler
+}
+
+func buildHookGroup(want hookEntry, defaultTimeout int) any {
+	handler := buildHookHandler(want, defaultTimeout)
+	if want.flat {
+		return handler
+	}
+	return map[string]any{
+		"matcher": want.matcher,
+		"hooks":   []any{handler},
+	}
+}
+
+func (h jsonHookHarness) applyOwned(doc map[string]any, desired []hookEntry) (map[string]any, bool, error) {
 	if h.namedKey != "" {
-		return withOwnedNamedHooks(doc, h.namedKey, desired, h.timeout)
+		out, err := withOwnedNamedHooks(doc, h.namedKey, desired, h.timeout)
+		return out, false, err
 	}
 	return withOwnedHooks(doc, desired)
 }
 
-func withOwnedHooks(doc map[string]any, desired []hookEntry) (map[string]any, error) {
+// withOwnedHooks updates or removes webtile-focus entries in doc.hooks while preserving the array
+// slot index of any existing owned group so other tools' indices (and Codex [hooks.state] hashes)
+// remain stable across updates. It reports shifted=true when removing an owned group shifts at
+// least one subsequent non-owned group to a lower index.
+func withOwnedHooks(doc map[string]any, desired []hookEntry) (map[string]any, bool, error) {
 	out, err := cloneHookDoc(doc)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	hooks, err := hookObjectField(out, "hooks")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	desiredByEvent := make(map[string][]hookEntry, len(desired))
+	var desiredOrder []string
+	for _, w := range desired {
+		if _, seen := desiredByEvent[w.event]; !seen {
+			desiredOrder = append(desiredOrder, w.event)
+		}
+		desiredByEvent[w.event] = append(desiredByEvent[w.event], w)
+	}
+
 	anyRemoved := false
+	shifted := false
+	placedEvents := make(map[string]bool, len(desiredByEvent))
+
 	for event, raw := range hooks {
 		groups, ok := raw.([]any)
 		if !ok {
-			return nil, fmt.Errorf("hooks.%s is not a JSON array; setup changed nothing", event)
+			return nil, false, fmt.Errorf("hooks.%s is not a JSON array; setup changed nothing", event)
 		}
-		kept := make([]any, 0, len(groups))
+		wantForEvent := desiredByEvent[event]
+		kept := make([]any, 0, len(groups)+len(wantForEvent))
 		removed := false
+		removedSlotBeforeNonOwned := false
+		sawRemovedGroup := false
+
 		for _, item := range groups {
 			group, ok := item.(map[string]any)
 			if !ok {
+				if sawRemovedGroup {
+					removedSlotBeforeNonOwned = true
+				}
 				kept = append(kept, item)
 				continue
 			}
 			handlers, ok := group["hooks"].([]any)
 			if !ok {
+				if sawRemovedGroup {
+					removedSlotBeforeNonOwned = true
+				}
 				kept = append(kept, group)
 				continue
 			}
@@ -376,15 +440,31 @@ func withOwnedHooks(doc map[string]any, desired []hookEntry) (map[string]any, er
 				}
 			}
 			if len(remaining) == len(handlers) {
+				if sawRemovedGroup {
+					removedSlotBeforeNonOwned = true
+				}
 				kept = append(kept, group)
 				continue
 			}
 			removed = true
 			if len(remaining) == 0 {
+				// Purely owned group: replace in-place at its original slot when updating.
+				if len(wantForEvent) > 0 && !placedEvents[event] {
+					for _, w := range wantForEvent {
+						kept = append(kept, buildHookGroup(w, 0))
+					}
+					placedEvents[event] = true
+				} else {
+					sawRemovedGroup = true
+				}
 				continue
 			}
+			// Mixed group: keep non-owned handlers in place.
 			group["hooks"] = remaining
 			kept = append(kept, group)
+		}
+		if removedSlotBeforeNonOwned {
+			shifted = true
 		}
 		if !removed {
 			continue
@@ -396,21 +476,25 @@ func withOwnedHooks(doc map[string]any, desired []hookEntry) (map[string]any, er
 		}
 		hooks[event] = kept
 	}
-	for _, want := range desired {
-		existing, _ := hooks[want.event].([]any)
-		group := map[string]any{
-			"matcher": want.matcher,
-			"hooks":   []any{map[string]any{"type": "command", "command": want.command}},
+
+	for _, event := range desiredOrder {
+		if placedEvents[event] {
+			continue
 		}
-		hooks[want.event] = append(existing, group)
+		existing, _ := hooks[event].([]any)
+		for _, want := range desiredByEvent[event] {
+			existing = append(existing, buildHookGroup(want, 0))
+		}
+		hooks[event] = existing
 	}
+
 	switch {
 	case len(hooks) > 0:
 		out["hooks"] = hooks
 	case anyRemoved:
 		delete(out, "hooks")
 	}
-	return out, nil
+	return out, shifted, nil
 }
 
 func withOwnedNamedHooks(doc map[string]any, namedKey string, desired []hookEntry, timeout int) (map[string]any, error) {
@@ -422,7 +506,18 @@ func withOwnedNamedHooks(doc map[string]any, namedKey string, desired []hookEntr
 	if err != nil {
 		return nil, err
 	}
+	desiredByEvent := make(map[string][]hookEntry, len(desired))
+	var desiredOrder []string
+	for _, w := range desired {
+		if _, seen := desiredByEvent[w.event]; !seen {
+			desiredOrder = append(desiredOrder, w.event)
+		}
+		desiredByEvent[w.event] = append(desiredByEvent[w.event], w)
+	}
+
 	anyRemoved := false
+	placedEvents := make(map[string]bool, len(desiredByEvent))
+
 	for event, raw := range entry {
 		if event == "enabled" {
 			continue
@@ -431,11 +526,18 @@ func withOwnedNamedHooks(doc map[string]any, namedKey string, desired []hookEntr
 		if !ok {
 			return nil, fmt.Errorf("%s.%s is not a JSON array; setup changed nothing", namedKey, event)
 		}
-		kept := make([]any, 0, len(groups))
+		wantForEvent := desiredByEvent[event]
+		kept := make([]any, 0, len(groups)+len(wantForEvent))
 		removed := false
 		for _, item := range groups {
 			if isOwnedHandler(item) {
 				removed = true
+				if len(wantForEvent) > 0 && !placedEvents[event] {
+					for _, w := range wantForEvent {
+						kept = append(kept, buildHookGroup(w, timeout))
+					}
+					placedEvents[event] = true
+				}
 				continue
 			}
 			group, ok := item.(map[string]any)
@@ -460,6 +562,12 @@ func withOwnedNamedHooks(doc map[string]any, namedKey string, desired []hookEntr
 			}
 			removed = true
 			if len(remaining) == 0 {
+				if len(wantForEvent) > 0 && !placedEvents[event] {
+					for _, w := range wantForEvent {
+						kept = append(kept, buildHookGroup(w, timeout))
+					}
+					placedEvents[event] = true
+				}
 				continue
 			}
 			group["hooks"] = remaining
@@ -475,36 +583,32 @@ func withOwnedNamedHooks(doc map[string]any, namedKey string, desired []hookEntr
 		}
 		entry[event] = kept
 	}
-	for _, want := range desired {
-		existing, _ := entry[want.event].([]any)
-		handler := map[string]any{"type": "command", "command": want.command}
-		effTimeout := want.timeout
-		if effTimeout <= 0 {
-			effTimeout = timeout
-		}
-		if effTimeout > 0 {
-			handler["timeout"] = json.Number(strconv.Itoa(effTimeout))
-		}
-		if want.flat {
-			entry[want.event] = append(existing, handler)
+
+	for _, event := range desiredOrder {
+		if placedEvents[event] {
 			continue
 		}
-		group := map[string]any{
-			"matcher": want.matcher,
-			"hooks":   []any{handler},
+		existing, _ := entry[event].([]any)
+		for _, want := range desiredByEvent[event] {
+			existing = append(existing, buildHookGroup(want, timeout))
 		}
-		entry[want.event] = append(existing, group)
+		entry[event] = existing
+	}
+
+	hasNonMetadata := false
+	for k := range entry {
+		if k != "enabled" {
+			hasNonMetadata = true
+			break
+		}
 	}
 	switch {
-	case len(entry) > 0:
+	case hasNonMetadata:
 		out[namedKey] = entry
 	case anyRemoved:
 		delete(out, namedKey)
+	case len(entry) > 0:
+		out[namedKey] = entry
 	}
 	return out, nil
-}
-
-func hookDirExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }
