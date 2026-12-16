@@ -34,8 +34,6 @@ const (
 	updateCheckUnknown updateCheckAction = iota
 	// updateCheckDone means the status, dry-run plan, explicit write, or error was already handled.
 	updateCheckDone
-	// updateCheckWrite means setup should write {"enabled":true} when applying (--yes with no setting).
-	updateCheckWrite
 	// updateCheckAsk means setup should ask once on the controlling terminal.
 	updateCheckAsk
 	// updateCheckRemove means --undo found an existing setting file to delete after confirmation.
@@ -71,13 +69,17 @@ func planUpdateCheck(env Env, req updateCheckRequest, stdout io.Writer) updateCh
 			_, _ = fmt.Fprintln(stdout, "update check: not set, nothing to remove")
 			return updateCheckPlan{action: updateCheckDone}
 		}
-		_, err := os.Lstat(path)
+		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			_, _ = fmt.Fprintln(stdout, "update check: not set, nothing to remove")
 			return updateCheckPlan{action: updateCheckDone}
 		}
 		if err != nil {
 			_, _ = fmt.Fprintf(stdout, "update check: not changed, check update check setting %s: %v\n", path, err)
+			return updateCheckPlan{action: updateCheckDone, failed: true}
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			_, _ = fmt.Fprintf(stdout, "update check: not changed, refusing symlink %s\n", path)
 			return updateCheckPlan{action: updateCheckDone, failed: true}
 		}
 		_, _ = fmt.Fprintf(stdout, "update check: remove setting %s\n", path)
@@ -112,23 +114,22 @@ func planUpdateCheck(env Env, req updateCheckRequest, stdout io.Writer) updateCh
 		return updateCheckPlan{action: updateCheckDone}
 	}
 
+	// --yes answers prompts about agent harnesses only; it never turns the daily release check on.
 	if req.yes {
-		if req.dry {
-			_, _ = fmt.Fprintf(stdout, "update check: would be set to on in %s\n", path)
-			return updateCheckPlan{action: updateCheckDone}
-		}
-		return updateCheckPlan{action: updateCheckWrite, path: path, envValue: envValue}
+		_, _ = fmt.Fprintf(stdout, "update check: off (not set); --yes never turns the daily release check on. Turn it on with: %s setup --update-check=on\n", brand.BinaryName)
+		return updateCheckPlan{action: updateCheckDone}
 	}
 	if req.dry {
-		_, _ = fmt.Fprintln(stdout, "update check: off; a real run asks about it, or turns it on with --yes")
+		_, _ = fmt.Fprintln(stdout, "update check: off; a real interactive run asks [y/N], or pass --update-check=on")
 		return updateCheckPlan{action: updateCheckDone}
 	}
 	return updateCheckPlan{action: updateCheckAsk, path: path, envValue: envValue}
 }
 
 // askAndWriteUpdateCheck asks the daily release check question on r and saves the answer.
+// The default answer is no so pressing Enter keeps the release check off.
 func askAndWriteUpdateCheck(p updateCheckPlan, r *bufio.Reader, stdout, stderr io.Writer) (failed bool) {
-	return writeUpdateCheck(p.path, askSetupReader(stderr, r, setupUpdateCheckQuestion), p.envValue, false, stdout)
+	return writeUpdateCheck(p.path, askYesNoDefaultNo(stderr, r, setupUpdateCheckQuestion), p.envValue, false, stdout)
 }
 
 func updateCheckStateWord(on bool) string {

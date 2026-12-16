@@ -18,6 +18,7 @@ import (
 	"github.com/webtile-oss/focus/internal/daemon"
 	"github.com/webtile-oss/focus/internal/engine/workspace"
 	"github.com/webtile-oss/focus/internal/ferr"
+	"github.com/webtile-oss/focus/internal/harnesscan"
 	"github.com/webtile-oss/focus/internal/lsp"
 	"github.com/webtile-oss/focus/internal/setup"
 	"github.com/webtile-oss/focus/internal/trust"
@@ -98,15 +99,17 @@ type doctorDaemonInfo struct {
 }
 
 type doctorHarnessInfo struct {
-	Name           string `json:"name"`
-	Label          string `json:"label"`
-	Installed      bool   `json:"installed"`
-	Connected      bool   `json:"connected"`
-	OtherScope     string `json:"otherScope,omitempty"`
-	Via            string `json:"via,omitempty"`
-	SkillInstalled bool   `json:"skillInstalled"`
-	Detail         string `json:"detail"`
-	Error          string `json:"error,omitempty"`
+	Name           string               `json:"name"`
+	Label          string               `json:"label"`
+	Installed      bool                 `json:"installed"`
+	Connected      bool                 `json:"connected"`
+	OtherScope     string               `json:"otherScope,omitempty"`
+	Via            string               `json:"via,omitempty"`
+	SkillInstalled bool                 `json:"skillInstalled"`
+	Detail         string               `json:"detail"`
+	Broken         bool                 `json:"broken,omitempty"`
+	Findings       []harnesscan.Finding `json:"findings,omitempty"`
+	Error          string               `json:"error,omitempty"`
 }
 
 type doctorReport struct {
@@ -116,6 +119,7 @@ type doctorReport struct {
 	Servers   []doctorServerInfo  `json:"servers"`
 	Daemon    doctorDaemonInfo    `json:"daemon"`
 	Harnesses []doctorHarnessInfo `json:"harnesses"`
+	Scan      *harnesscan.Result  `json:"scan,omitempty"`
 }
 
 // runDoctor implements "webtile-focus doctor [flags]".
@@ -326,7 +330,8 @@ func buildDoctorReport(
 	}
 
 	if host.setupEnv != nil {
-		statuses := setup.CheckHarnesses(ctx, host.setupEnv())
+		scan, statuses := setup.InspectHarnesses(host.setupEnv())
+		report.Scan = &scan
 		report.Harnesses = make([]doctorHarnessInfo, 0, len(statuses))
 		for _, st := range statuses {
 			hi := doctorHarnessInfo{
@@ -338,9 +343,14 @@ func buildDoctorReport(
 				Via:            st.Via,
 				SkillInstalled: st.SkillInstalled,
 				Detail:         st.Detail,
+				Broken:         st.Broken,
+				Findings:       st.Findings,
 			}
 			if st.Err != nil {
 				hi.Error = st.Err.Error()
+			}
+			if st.Broken {
+				failed = true
 			}
 			report.Harnesses = append(report.Harnesses, hi)
 		}
@@ -411,7 +421,10 @@ func printDoctorText(w io.Writer, r doctorReport) {
 
 	for _, h := range r.Harnesses {
 		tag := "OK"
-		if h.Error != "" {
+		switch {
+		case h.Broken:
+			tag = "FAIL"
+		case h.Error != "":
 			tag = "WARN"
 		}
 		skillNote := ""
@@ -423,5 +436,12 @@ func printDoctorText(w io.Writer, r doctorReport) {
 			}
 		}
 		_, _ = fmt.Fprintf(w, "%s harness/%s: %s%s\n", tag, h.Name, h.Detail, skillNote)
+		for _, f := range h.Findings {
+			findingTag := "WARN"
+			if f.Severity == harnesscan.SeverityError {
+				findingTag = "FAIL"
+			}
+			_, _ = fmt.Fprintf(w, "%s harness/%s: %s\n", findingTag, h.Name, f.Message)
+		}
 	}
 }

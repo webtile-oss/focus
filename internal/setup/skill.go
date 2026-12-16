@@ -76,8 +76,13 @@ const (
 type skillFile struct {
 	state  skillFileState
 	data   []byte
+	perm   fs.FileMode
 	reason string
 }
+
+// skillFileMode is the mode of a SKILL.md file that setup writes. The file holds no secret, and
+// agent tools running under another user or sandbox need to read it.
+const skillFileMode fs.FileMode = 0o644
 
 // planSkills builds setup plans for SKILL.md files matching tools and scope.
 func (r setupRun) planSkills(tools []setupTool, scope string) []setupPlan {
@@ -88,7 +93,10 @@ func (r setupRun) planSkills(tools []setupTool, scope string) []setupPlan {
 	if reason != "" {
 		return []setupPlan{{label: "Agent skill", state: setupSkipped, detail: reason}}
 	}
-	command := r.command
+	command := r.skillCommand
+	if command == "" {
+		command = r.command
+	}
 	if scope == SkillScopeProject {
 		command = setupBareCommand
 	}
@@ -102,10 +110,38 @@ func (r setupRun) planSkills(tools []setupTool, scope string) []setupPlan {
 
 func (r setupRun) envConfigDir(key string) string {
 	v := strings.TrimSpace(r.env.getenv(key))
-	if v == "" || !filepath.IsAbs(v) {
+	if v == "" {
 		return ""
 	}
-	return v
+	if !filepath.IsAbs(v) {
+		if r.env.Cwd == "" {
+			return ""
+		}
+		return filepath.Join(r.env.Cwd, v)
+	}
+	return filepath.Clean(v)
+}
+
+// customConfigDir returns the configuration directory for Claude Code, Pi, or Codex when an env
+// variable (CLAUDE_CONFIG_DIR, PI_CODING_AGENT_DIR, CODEX_HOME) moves it away from the default,
+// with relative values resolved against Env.Cwd.
+func (r setupRun) customConfigDir(name string) string {
+	var def string
+	switch name {
+	case "claude":
+		def = filepath.Join(r.env.Home, ".claude")
+	case "pi":
+		def = filepath.Join(r.env.Home, ".pi", "agent")
+	case "codex":
+		def = filepath.Join(r.env.Home, ".codex")
+	default:
+		return ""
+	}
+	h := r.scan.Harness(name)
+	if h == nil || h.ConfigDir == "" || h.ConfigDir == def {
+		return ""
+	}
+	return h.ConfigDir
 }
 
 func (r setupRun) resolveSkillLocation(tool setupTool, scope, defaultBase string) (base, relDir string, createBase bool) {
@@ -119,15 +155,8 @@ func (r setupRun) resolveSkillLocation(tool setupTool, scope, defaultBase string
 			return defaultBase, tool.skillDir, false
 		}
 	}
-	switch tool.name {
-	case "claude":
-		if custom := r.envConfigDir("CLAUDE_CONFIG_DIR"); custom != "" {
-			return custom, "skills", true
-		}
-	case "pi":
-		if custom := r.envConfigDir("PI_CODING_AGENT_DIR"); custom != "" {
-			return custom, "skills", true
-		}
+	if custom := r.customConfigDir(tool.name); custom != "" {
+		return custom, "skills", true
 	}
 	return defaultBase, tool.skillDir, false
 }
@@ -207,16 +236,16 @@ func (r setupRun) userSkillInstalled(tool setupTool) bool {
 	return err == nil && file.state == skillManaged
 }
 
-// toolInstalled reports whether tool's CLI is on PATH, or for Grok Build whether ~/.cursor exists.
+// toolInstalled reports whether the harness scan found tool, or for Grok Build whether ~/.cursor exists.
 func (r setupRun) toolInstalled(tool setupTool) bool {
-	if _, err := r.env.lookPath(tool.bin); err == nil {
+	if h := r.scan.Harness(tool.name); h != nil && h.Installed {
 		return true
 	}
 	if !tool.cursorFallback || r.env.Home == "" {
 		return false
 	}
-	info, err := os.Stat(filepath.Join(r.env.Home, ".cursor"))
-	return err == nil && info.IsDir()
+	info, err := os.Lstat(filepath.Join(r.env.Home, ".cursor"))
+	return err == nil && info.Mode()&os.ModeSymlink == 0 && info.IsDir()
 }
 
 // planSkill decides whether to write, rewrite, remove, skip, or leave untouched the SKILL.md at t.path.
@@ -243,7 +272,7 @@ func (r setupRun) planSkill(t skillTarget, want []byte) setupPlan {
 		case r.undo:
 			p.state, p.verb = setupChange, "remove"
 			p.steps = []setupStep{skillRemoveStep(t)}
-		case bytes.Equal(file.data, want):
+		case bytes.Equal(file.data, want) && file.perm == skillFileMode:
 			p.state = setupUnchanged
 			p.detail = "up to date in " + t.path + ", not touched"
 		default:
@@ -354,7 +383,7 @@ func inspectSkillInRoot(root *os.Root, base string, dirSegments []string) (skill
 	if len(data) > skillMaxSize || !agentskill.Managed(data) {
 		return skillFile{state: skillForeign, reason: fullSkill + " was not written by setup"}, nil
 	}
-	return skillFile{state: skillManaged, data: data}, nil
+	return skillFile{state: skillManaged, data: data, perm: st.Mode().Perm()}, nil
 }
 
 // skillWriteStep re-verifies inside os.OpenRoot(t.base) that no ancestor or target is foreign
@@ -461,11 +490,14 @@ func writeSkillInRoot(root *os.Root, base string, dirSegments []string, data []b
 		return fmt.Errorf("generate temporary skill filename: %w", err)
 	}
 	tmpRel := filepath.Join(dirRel, "."+agentskill.FileName+"-"+hex.EncodeToString(rnd[:]))
-	tmp, err := root.OpenFile(tmpRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	tmp, err := root.OpenFile(tmpRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(skillFileMode)
+	}
 	if err == nil {
 		err = tmp.Sync()
 	}

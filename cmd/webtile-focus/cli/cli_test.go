@@ -353,11 +353,16 @@ func TestDoctorJSONAndTextIsolated(t *testing.T) {
 
 func TestSetupDryRunIsolated(t *testing.T) {
 	base := t.TempDir()
-	fakeExe := filepath.Join(base, "bin", brand.BinaryName)
-	if err := os.MkdirAll(filepath.Dir(fakeExe), 0o750); err != nil {
+	binDir := filepath.Join(base, "bin")
+	fakeExe := filepath.Join(binDir, brand.BinaryName)
+	fakeClaude := filepath.Join(binDir, "claude")
+	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(fakeExe, []byte("fake"), 0o755); err != nil { //nolint:gosec // G306: executable test fixture.
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fakeClaude, []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // G306: executable test fixture.
 		t.Fatal(err)
 	}
 
@@ -368,10 +373,16 @@ func TestSetupDryRunIsolated(t *testing.T) {
 			UserConfigDir: func() (string, error) { return filepath.Join(base, "config"), nil },
 			UserCacheDir:  func() (string, error) { return filepath.Join(base, "cache"), nil },
 			Cwd:           base,
-			Getenv:        func(string) string { return "" },
+			GOOS:          "linux",
+			Getenv: func(k string) string {
+				if k == "PATH" {
+					return binDir
+				}
+				return ""
+			},
 			LookPath: func(name string) (string, error) {
 				if name == "claude" {
-					return filepath.Join(base, "bin", "claude"), nil
+					return fakeClaude, nil
 				}
 				return "", exec.ErrNotFound
 			},

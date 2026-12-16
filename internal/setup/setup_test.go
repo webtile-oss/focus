@@ -22,9 +22,10 @@ import (
 )
 
 type recordedCmd struct {
-	dir  string
-	bin  string
-	args []string
+	dir     string
+	bin     string
+	args    []string
+	environ []string
 }
 
 type fakeHarnessHost struct {
@@ -33,18 +34,19 @@ type fakeHarnessHost struct {
 	configDir string
 	cacheDir  string
 	cwd       string
+	binDir    string
 	exePath   string
 	onPath    map[string]string
 	envVars   map[string]string
+	goos      string
 	now       time.Time
 	euid      int
 
 	installed map[string]bool
 	// state tracks whether each harness currently has webtile-focus in its managed scope.
-	registered map[string]bool
-	// cwdOtherScope simulates an entry present only when queried in cwd (for example Claude local, Codex project, Pi project).
-	cwdOtherScope   map[string]string
+	registered      map[string]bool
 	opencodeVersion string
+	opencodeRejects func(bin string) string
 	terminalInput   *string
 
 	cmds []recordedCmd
@@ -74,19 +76,24 @@ func newFakeHarnessHost(t *testing.T, tools ...string) *fakeHarnessHost {
 		configDir:       configDir,
 		cacheDir:        cacheDir,
 		cwd:             cwd,
+		binDir:          binDir,
 		exePath:         exePath,
 		onPath:          map[string]string{"webtile-focus": exePath},
-		envVars:         map[string]string{},
+		envVars:         map[string]string{"PATH": binDir},
+		goos:            "linux",
 		now:             time.Date(2026, 12, 10, 5, 0, 0, 0, time.UTC),
 		euid:            1000,
 		installed:       map[string]bool{},
 		registered:      map[string]bool{},
-		cwdOtherScope:   map[string]string{},
 		opencodeVersion: "2.3.1",
 	}
 	for _, tool := range tools {
 		h.installed[tool] = true
-		h.onPath[tool] = filepath.Join(binDir, tool)
+		toolPath := filepath.Join(binDir, tool)
+		if err := os.WriteFile(toolPath, []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // G306: test binary in t.TempDir.
+			t.Fatal(err)
+		}
+		h.onPath[tool] = toolPath
 	}
 	return h
 }
@@ -100,6 +107,14 @@ func (h *fakeHarnessHost) env() Env {
 		Getenv: func(k string) string {
 			return h.envVars[k]
 		},
+		Environ: func() []string {
+			out := make([]string, 0, len(h.envVars))
+			for k, v := range h.envVars {
+				out = append(out, k+"="+v)
+			}
+			return out
+		},
+		GOOS: h.goos,
 		LookPath: func(file string) (string, error) {
 			if p, ok := h.onPath[file]; ok {
 				return p, nil
@@ -120,45 +135,134 @@ func (h *fakeHarnessHost) env() Env {
 	}
 }
 
-func (h *fakeHarnessHost) runCommand(_ context.Context, dir, bin string, args []string) (CommandResult, error) {
+func (h *fakeHarnessHost) entryFile(tool string) string {
+	return h.entryFileFor(tool, func(k string) string { return h.envVars[k] })
+}
+
+func (h *fakeHarnessHost) entryFileFor(tool string, getenv func(string) string) string {
+	dirOr := func(name, fallback string) string {
+		if v := getenv(name); v != "" {
+			return v
+		}
+		return fallback
+	}
+	switch tool {
+	case "claude":
+		if v := getenv("CLAUDE_CONFIG_DIR"); v != "" {
+			return filepath.Join(v, ".claude.json")
+		}
+		return filepath.Join(h.home, ".claude.json")
+	case "agy":
+		return filepath.Join(h.home, ".gemini", "config", "mcp_config.json")
+	case "codex":
+		return filepath.Join(dirOr("CODEX_HOME", filepath.Join(h.home, ".codex")), "config.toml")
+	case "grok":
+		return filepath.Join(h.home, ".grok", "config.toml")
+	case "pi":
+		return filepath.Join(dirOr("PI_CODING_AGENT_DIR", filepath.Join(h.home, ".pi", "agent")), "mcp.json")
+	case "opencode":
+		return filepath.Join(h.home, ".config", "opencode", "opencode.json")
+	default:
+		h.t.Fatalf("no entry file for %q", tool)
+		return ""
+	}
+}
+
+func (h *fakeHarnessHost) writeEntry(tool, command string) {
+	h.t.Helper()
+	h.writeEntryWithExposure(h.entryFile(tool), tool, command, "")
+	h.registered[tool] = true
+}
+
+func (h *fakeHarnessHost) writeEntryWithExposure(path, tool, command, exposure string) {
+	h.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		h.t.Fatal(err)
+	}
+	var content string
+	switch tool {
+	case "claude", "agy":
+		content = fmt.Sprintf(`{"mcpServers":{"webtile-focus":{"command":%q,"args":["mcp"]}}}`, command)
+	case "pi":
+		if exposure != "" {
+			content = fmt.Sprintf(`{"mcpServers":{"webtile-focus":{"command":%q,"args":["mcp"],"exposure":%q}}}`, command, exposure)
+		} else {
+			content = fmt.Sprintf(`{"mcpServers":{"webtile-focus":{"command":%q,"args":["mcp"]}}}`, command)
+		}
+	case "codex", "grok":
+		content = fmt.Sprintf("[mcp_servers.webtile-focus]\ncommand = %q\nargs = [\"mcp\"]\n", command)
+	case "opencode":
+		content = fmt.Sprintf(`{"mcp":{"servers":{"webtile-focus":{"type":"local","command":[%q,"mcp"]}}}}`, command)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *fakeHarnessHost) removeEntryAt(path, tool string) {
+	h.t.Helper()
+	_ = os.Remove(path)
+	h.registered[tool] = false
+}
+
+func envLookup(environ []string) func(string) string {
+	m := make(map[string]string, len(environ))
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			m[k] = v
+		}
+	}
+	return func(k string) string { return m[k] }
+}
+
+func (h *fakeHarnessHost) runCommand(_ context.Context, dir, bin string, args, environ []string) (CommandResult, error) {
 	name := filepath.Base(bin)
-	h.cmds = append(h.cmds, recordedCmd{dir: dir, bin: name, args: slices.Clone(args)})
-	inCwd := dir == h.cwd
+	h.cmds = append(h.cmds, recordedCmd{dir: dir, bin: name, args: slices.Clone(args), environ: slices.Clone(environ)})
+	getenv := envLookup(environ)
 
 	switch name {
 	case "claude":
-		return h.handleClaude(args, inCwd), nil
+		return h.handleClaude(args, getenv), nil
 	case "agy":
-		return h.handleAgy(args), nil
+		return h.handleAgy(args, getenv), nil
 	case "codex":
-		return h.handleCodex(args, inCwd), nil
+		return h.handleCodex(args, getenv), nil
 	case "grok":
-		return h.handleGrok(args), nil
+		return h.handleGrok(args, getenv), nil
 	case "pi":
-		return h.handlePi(args, inCwd), nil
+		return h.handlePi(args, getenv), nil
 	case "opencode":
-		return h.handleOpencode(args), nil
+		return h.handleOpencode(bin, args, getenv), nil
 	default:
 		return CommandResult{Stderr: "unknown binary " + name, ExitCode: 127}, nil
 	}
 }
 
-func (h *fakeHarnessHost) handleClaude(args []string, inCwd bool) CommandResult {
-	if len(args) >= 3 && args[0] == "mcp" && args[1] == "get" {
-		if inCwd {
-			if scope := h.cwdOtherScope["claude"]; scope != "" {
-				return CommandResult{Stdout: "webtile-focus:\n  Scope: " + scope + " config (local)\n"}
-			}
+func commandFromArgs(args []string) string {
+	for i, a := range args {
+		if a == "--" && i+1 < len(args) {
+			return args[i+1]
 		}
-		if h.registered["claude"] {
-			return CommandResult{Stdout: "webtile-focus:\n  Scope: User config (available in all your projects)\n"}
-		}
-		return CommandResult{Stderr: `No MCP server named "webtile-focus"`, ExitCode: 1}
 	}
+	return "webtile-focus"
+}
+
+func flagValue(args []string, flag string) string {
+	for i := range len(args) - 1 {
+		if args[i] == flag {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func (h *fakeHarnessHost) handleClaude(args []string, getenv func(string) string) CommandResult {
+	path := h.entryFileFor("claude", getenv)
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
 		if h.registered["claude"] {
 			return CommandResult{Stderr: "webtile-focus already exists in user config", ExitCode: 1}
 		}
+		h.writeEntryWithExposure(path, "claude", commandFromArgs(args), "")
 		h.registered["claude"] = true
 		return CommandResult{}
 	}
@@ -166,22 +270,16 @@ func (h *fakeHarnessHost) handleClaude(args []string, inCwd bool) CommandResult 
 		if !h.registered["claude"] {
 			return CommandResult{Stderr: `No MCP server named "webtile-focus" in user scope`, ExitCode: 1}
 		}
-		h.registered["claude"] = false
+		h.removeEntryAt(path, "claude")
 		return CommandResult{}
 	}
 	return CommandResult{Stderr: "unexpected claude args", ExitCode: 2}
 }
 
-func (h *fakeHarnessHost) handleCodex(args []string, inCwd bool) CommandResult {
-	if len(args) >= 3 && args[0] == "mcp" && args[1] == "list" {
-		servers := []map[string]any{{"name": "other"}}
-		if h.registered["codex"] || (inCwd && h.cwdOtherScope["codex"] != "") {
-			servers = append(servers, map[string]any{"name": "webtile-focus"})
-		}
-		b, _ := json.Marshal(servers)
-		return CommandResult{Stdout: string(b)}
-	}
+func (h *fakeHarnessHost) handleCodex(args []string, getenv func(string) string) CommandResult {
+	path := h.entryFileFor("codex", getenv)
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.writeEntryWithExposure(path, "codex", commandFromArgs(args), "")
 		h.registered["codex"] = true
 		return CommandResult{}
 	}
@@ -189,45 +287,30 @@ func (h *fakeHarnessHost) handleCodex(args []string, inCwd bool) CommandResult {
 		if !h.registered["codex"] {
 			return CommandResult{Stderr: "No MCP server named 'webtile-focus' found", ExitCode: 1}
 		}
-		h.registered["codex"] = false
+		h.removeEntryAt(path, "codex")
 		return CommandResult{}
 	}
 	return CommandResult{Stderr: "unexpected codex args", ExitCode: 2}
 }
 
-func (h *fakeHarnessHost) handleGrok(args []string) CommandResult {
-	if len(args) >= 3 && args[0] == "mcp" && args[1] == "list" {
-		servers := map[string]any{"other": map[string]any{}}
-		if h.registered["grok"] {
-			servers["webtile-focus"] = map[string]any{}
-		}
-		b, _ := json.Marshal(map[string]any{"servers": servers})
-		return CommandResult{Stdout: string(b)}
-	}
+func (h *fakeHarnessHost) handleGrok(args []string, getenv func(string) string) CommandResult {
+	path := h.entryFileFor("grok", getenv)
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.writeEntryWithExposure(path, "grok", commandFromArgs(args), "")
 		h.registered["grok"] = true
 		return CommandResult{}
 	}
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "remove" {
-		h.registered["grok"] = false
+		h.removeEntryAt(path, "grok")
 		return CommandResult{}
 	}
 	return CommandResult{Stderr: "unexpected grok args", ExitCode: 2}
 }
 
-func (h *fakeHarnessHost) handlePi(args []string, inCwd bool) CommandResult {
-	if len(args) >= 3 && args[0] == "mcp" && args[1] == "list" {
-		servers := []map[string]any{}
-		if h.registered["pi"] {
-			servers = append(servers, map[string]any{"name": "webtile-focus", "scope": "global"})
-		}
-		if inCwd && h.cwdOtherScope["pi"] != "" {
-			servers = append(servers, map[string]any{"name": "webtile-focus", "scope": h.cwdOtherScope["pi"]})
-		}
-		b, _ := json.Marshal(map[string]any{"servers": servers})
-		return CommandResult{Stdout: string(b)}
-	}
+func (h *fakeHarnessHost) handlePi(args []string, getenv func(string) string) CommandResult {
+	path := h.entryFileFor("pi", getenv)
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.writeEntryWithExposure(path, "pi", commandFromArgs(args), flagValue(args, "--exposure"))
 		h.registered["pi"] = true
 		return CommandResult{}
 	}
@@ -235,24 +318,31 @@ func (h *fakeHarnessHost) handlePi(args []string, inCwd bool) CommandResult {
 		if !h.registered["pi"] {
 			return CommandResult{Stderr: `No global MCP server named "webtile-focus"`, ExitCode: 1}
 		}
-		h.registered["pi"] = false
+		h.removeEntryAt(path, "pi")
 		return CommandResult{}
 	}
 	return CommandResult{Stderr: "unexpected pi args", ExitCode: 2}
 }
 
-func (h *fakeHarnessHost) handleOpencode(args []string) CommandResult {
+func (h *fakeHarnessHost) handleOpencode(bin string, args []string, getenv func(string) string) CommandResult {
+	path := h.entryFileFor("opencode", getenv)
 	if len(args) == 1 && args[0] == "--version" {
 		return CommandResult{Stdout: h.opencodeVersion + "\n"}
 	}
-	if len(args) >= 2 && args[0] == "mcp" && args[1] == "list" {
-		out := "✓ other  connected\n"
-		if h.registered["opencode"] {
-			out += "✓ webtile-focus  connected\n"
+	if len(args) >= 2 && args[0] == "debug" && args[1] == "config" {
+		if h.opencodeRejects != nil {
+			if msg := h.opencodeRejects(bin); msg != "" {
+				return CommandResult{Stderr: msg, ExitCode: 1}
+			}
 		}
-		return CommandResult{Stdout: out}
+		data, err := os.ReadFile(path) //nolint:gosec // G304: test fixture config.
+		if err != nil {
+			return CommandResult{Stdout: `{"mcp":{}}`}
+		}
+		return CommandResult{Stdout: string(data)}
 	}
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.writeEntryWithExposure(path, "opencode", commandFromArgs(args), "")
 		h.registered["opencode"] = true
 		return CommandResult{}
 	}
@@ -265,14 +355,10 @@ func (h *fakeHarnessHost) run(opts Options) (code int, stdout, stderr string) {
 	return code, outBuf.String(), errBuf.String()
 }
 
-func (h *fakeHarnessHost) handleAgy(args []string) CommandResult {
-	if slices.Equal(args, []string{"mcp", "list"}) {
-		if h.registered["agy"] {
-			return CommandResult{Stdout: "NAME           TYPE   STATUS   COMMAND/URL\nwebtile-focus  stdio  enabled  webtile-focus mcp\n"}
-		}
-		return CommandResult{Stdout: "No MCP servers configured.\n"}
-	}
+func (h *fakeHarnessHost) handleAgy(args []string, getenv func(string) string) CommandResult {
+	path := h.entryFileFor("agy", getenv)
 	if len(args) >= 2 && args[0] == "mcp" && args[1] == "add" {
+		h.writeEntryWithExposure(path, "agy", commandFromArgs(args), "")
 		h.registered["agy"] = true
 		return CommandResult{Stdout: `Added MCP server "webtile-focus" (stdio)` + "\n"}
 	}
@@ -280,7 +366,7 @@ func (h *fakeHarnessHost) handleAgy(args []string) CommandResult {
 		if !h.registered["agy"] {
 			return CommandResult{Stderr: `Error: MCP server "webtile-focus" not found` + "\n", ExitCode: 1}
 		}
-		h.registered["agy"] = false
+		h.removeEntryAt(path, "agy")
 		return CommandResult{Stdout: `Removed MCP server "webtile-focus"` + "\n"}
 	}
 	return CommandResult{Stderr: "unexpected agy args", ExitCode: 2}
@@ -461,26 +547,40 @@ func TestAddAlreadyAddedAndUndoAllFiveHarnesses(t *testing.T) {
 		}
 	}
 
-	// Verify update-check setting was written on with --yes.
+	// Verify --yes leaves the update-check setting off and unwritten.
 	settingPath := selfupdate.SettingPathIn(h.configDir)
-	on, found, err := selfupdate.ReadSetting(settingPath)
-	if err != nil || !found || !on {
-		t.Fatalf("update-check setting = (on=%t, found=%t, err=%v), want on=true", on, found, err)
+	if on, found, err := selfupdate.ReadSetting(settingPath); err != nil || found || on {
+		t.Fatalf("update-check setting after --yes = (on=%t, found=%t, err=%v), want off/unwritten", on, found, err)
+	}
+	// Verify all written SKILL.md files have mode 0644 on Unix.
+	if runtime.GOOS != "windows" {
+		for _, p := range skillPaths {
+			info, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != skillFileMode {
+				t.Errorf("skill file %s mode = %o, want %o", p, info.Mode().Perm(), skillFileMode)
+			}
+		}
 	}
 
-	// 2. Second --yes run is idempotent: already added, skills up to date, zero add commands.
+	// 2. Second --yes run is idempotent: already added, skills up to date, zero commands run.
 	h.cmds = nil
 	code, stdout, stderr = h.run(Options{Yes: true})
 	if code != ExitOK {
 		t.Fatalf("rerun exit code = %d (stderr=%q)", code, stderr)
 	}
-	for _, c := range h.cmds {
-		if len(c.args) >= 2 && c.args[1] == "add" {
-			t.Fatalf("rerun unexpectedly ran add: %+v", c)
-		}
+	if len(h.cmds) != 0 {
+		t.Fatalf("rerun unexpectedly executed commands: %+v", h.cmds)
 	}
 	if !strings.Contains(stdout, "already added, not touched") || !strings.Contains(stdout, "up to date") {
 		t.Fatalf("rerun stdout missing idempotency lines:\n%s", stdout)
+	}
+
+	// Enable update-check explicitly so --undo exercises its removal.
+	if err := selfupdate.Write(settingPath, true); err != nil {
+		t.Fatal(err)
 	}
 
 	// 3. --yes --undo removes 4 CLIs, prints manual removal for opencode, deletes all 4 skills and update-check.json.
@@ -513,9 +613,24 @@ func TestAddAlreadyAddedAndUndoAllFiveHarnesses(t *testing.T) {
 func TestOpencodeVersionGateAndOtherScopeNotes(t *testing.T) {
 	h := newFakeHarnessHost(t, "claude", "codex", "pi", "opencode")
 	h.opencodeVersion = "2.2.9"
-	h.cwdOtherScope["claude"] = "Local"
-	h.cwdOtherScope["codex"] = "project"
-	h.cwdOtherScope["pi"] = "project"
+	// Seed other-scope entries on disk so the read-only harness scan detects them.
+	claudeJSON, err := json.Marshal(map[string]any{
+		"projects": map[string]any{
+			h.cwd: map[string]any{
+				"mcpServers": map[string]any{
+					"webtile-focus": map[string]any{"command": "webtile-focus", "args": []string{"mcp"}},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.home, ".claude.json"), claudeJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.writeEntryWithExposure(filepath.Join(h.cwd, ".codex", "config.toml"), "codex", "webtile-focus", "")
+	h.writeEntryWithExposure(filepath.Join(h.cwd, ".pi", "mcp.json"), "pi", "webtile-focus", "")
 
 	code, stdout, stderr := h.run(Options{Yes: true, Skill: SkillScopeOff, UpdateCheck: "off"})
 	if code != ExitOK {
@@ -857,8 +972,8 @@ func TestInteractivePromptAndUpdateCheckFlags(t *testing.T) {
 
 func TestCheckHarnesses(t *testing.T) {
 	h := newFakeHarnessHost(t, "claude", "codex", "pi")
-	h.registered["claude"] = true
-	h.cwdOtherScope["codex"] = "project"
+	h.writeEntry("claude", h.exePath)
+	h.writeEntryWithExposure(filepath.Join(h.cwd, ".codex", "config.toml"), "codex", h.exePath, "")
 
 	// Set up Cursor fallback for grok (grok CLI is not installed).
 	cursorDir := filepath.Join(h.home, ".cursor")
@@ -875,6 +990,9 @@ func TestCheckHarnesses(t *testing.T) {
 	}
 
 	statuses := CheckHarnesses(t.Context(), h.env())
+	if len(h.cmds) != 0 {
+		t.Fatalf("CheckHarnesses unexpectedly ran commands: %+v", h.cmds)
+	}
 	if len(statuses) != 6 {
 		t.Fatalf("len(statuses) = %d, want 6", len(statuses))
 	}
@@ -1027,7 +1145,7 @@ func TestDefaultRunCommandSecurityAndContext(t *testing.T) {
 	t.Setenv("FOCUS_TEST_KEEP_VAR", "kept-value")
 
 	t.Run("scrubs WEBTILE_* secrets from child environment", func(t *testing.T) {
-		res, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "print-env"})
+		res, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "print-env"}, setupChildEnv(os.Environ(), "", "", runtime.GOOS))
 		if err != nil {
 			t.Fatalf("defaultRunCommand: %v", err)
 		}
@@ -1043,7 +1161,7 @@ func TestDefaultRunCommandSecurityAndContext(t *testing.T) {
 	})
 
 	t.Run("returns non-zero exit code without error", func(t *testing.T) {
-		res, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "exit-code"})
+		res, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "exit-code"}, os.Environ())
 		if err != nil {
 			t.Fatalf("defaultRunCommand returned error for exit status: %v", err)
 		}
@@ -1058,7 +1176,7 @@ func TestDefaultRunCommandSecurityAndContext(t *testing.T) {
 	t.Run("preserves context.Canceled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(100*time.Millisecond, cancel)
-		_, err := defaultRunCommand(ctx, t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "sleep"})
+		_, err := defaultRunCommand(ctx, t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "sleep"}, os.Environ())
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err = %v, want errors.Is(context.Canceled)", err)
 		}
@@ -1069,7 +1187,7 @@ func TestDefaultRunCommandSecurityAndContext(t *testing.T) {
 		setupToolTimeout = 120 * time.Millisecond
 		t.Cleanup(func() { setupToolTimeout = origTimeout })
 
-		_, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "sleep"})
+		_, err := defaultRunCommand(t.Context(), t.TempDir(), exe, []string{"-test.run=^TestSetupHelperProcess$", "--", "sleep"}, os.Environ())
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want errors.Is(context.DeadlineExceeded)", err)
 		}
