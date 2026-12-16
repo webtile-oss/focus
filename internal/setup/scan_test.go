@@ -277,6 +277,10 @@ func TestCodexEnvVarsAndSymlinkPreservation(t *testing.T) {
 		if err := os.WriteFile(target, []byte(initial), 0o640); err != nil { //nolint:gosec // G306: testing mode preservation.
 			t.Fatal(err)
 		}
+		// WriteFile applies the umask; set the mode explicitly so the test does not depend on it.
+		if err := os.Chmod(target, 0o640); err != nil { //nolint:gosec // G302: testing mode preservation.
+			t.Fatal(err)
+		}
 		link := h.entryFile("codex")
 		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
 			t.Fatal(err)
