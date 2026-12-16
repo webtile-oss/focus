@@ -2,8 +2,9 @@
 # Unified installer for Webtile products (https://webtile.sh/install).
 #
 # Installs or uninstalls one or more Webtile binaries from GitHub releases, verifies each SHA-256
-# checksum against checksums.txt, updates PATH once when needed, and coordinates setup (Q5: single
-# combined preview + single confirmation across multiple products).
+# checksum against checksums.txt, updates PATH once when needed, coordinates setup (Q5: single
+# combined preview + single confirmation across multiple products), strips ANSI escape codes from
+# relayed setup output, and prints a final product x harness summary table.
 #
 # Usage:
 #   curl -fsSL https://webtile.sh/install | sh
@@ -12,6 +13,12 @@
 #   curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,search --yes --harness claude
 #   curl -fsSL https://webtile.sh/install | sh -s -- --all --yes
 #   curl -fsSL https://webtile.sh/install | sh -s -- --uninstall search --yes
+#
+# Exit codes:
+#   0  All selected binaries installed and verified, and setup succeeded (or was skipped cleanly).
+#   1  Fatal install or uninstall failure (download, SHA-256 verification, extraction, or safety guard).
+#   2  Usage error (invalid or conflicting flags, unknown product, or refused root invocation).
+#   3  Partial failure: all selected binaries installed and verified, but one or more setup steps failed.
 set -eu
 
 # ---------------------------------------------------------------------------
@@ -31,10 +38,29 @@ CUR_TMP_BIN=""
 CUR_TMP_EXTRACT=""
 CUR_TMP_PROD=""
 INSTALL_TMP=""
+SETUP_RAW_OUT=""
+SETUP_RAW_ERR=""
+SETUP_CLEAN_OUT=""
+SETUP_CLEAN_ERR=""
+SUMMARY_INSTALL_TSV=""
+SUMMARY_SETUP_TSV=""
+INSTALL_FAIL_REASON=""
 
 die() {
   printf 'webtile-install: %s\n' "$*" >&2
   exit 1
+}
+
+die_usage() {
+  printf 'webtile-install: %s\n' "$*" >&2
+  exit 2
+}
+
+fail_install() {
+  INSTALL_FAIL_REASON=$*
+  printf 'webtile-install: %s\n' "$INSTALL_FAIL_REASON" >&2
+  cleanup_current_product_tmp
+  return 1
 }
 
 usage() {
@@ -57,6 +83,12 @@ Install flags:
   --update-check <on|off>  Explicitly set daily release check preference
   --allow-root             Allow install/setup/uninstall as root (also needs ALLOW_ROOT=1)
   -h, --help               Show this help and exit
+
+Exit codes:
+  0  Success (all selected binaries installed and verified; setup succeeded or skipped)
+  1  Fatal install/uninstall failure (download, SHA-256 verification, extraction, or safety guard)
+  2  Usage error (invalid or conflicting flags, unknown product, or refused root invocation)
+  3  Partial failure (all selected binaries installed and verified, but one or more setup steps failed)
 EOF
 }
 
@@ -100,12 +132,16 @@ fetch_text() {
     if [ "$ft_https" = 1 ]; then
       case "$ft_url" in
         https://*) ;;
-        *) die "refusing non-HTTPS URL: $ft_url" ;;
+        *)
+          printf 'webtile-install: refusing non-HTTPS URL: %s\n' "$ft_url" >&2
+          return 1
+          ;;
       esac
     fi
     wget -q -O - "$ft_url"
   else
-    die "curl or wget is required"
+    printf 'webtile-install: curl or wget is required\n' >&2
+    return 1
   fi
 }
 
@@ -123,12 +159,16 @@ fetch_to_file() {
     if [ "$ff_https" = 1 ]; then
       case "$ff_url" in
         https://*) ;;
-        *) die "refusing non-HTTPS URL: $ff_url" ;;
+        *)
+          printf 'webtile-install: refusing non-HTTPS URL: %s\n' "$ff_url" >&2
+          return 1
+          ;;
       esac
     fi
     wget -q -O "$ff_dest" "$ff_url"
   else
-    die "curl or wget is required"
+    printf 'webtile-install: curl or wget is required\n' >&2
+    return 1
   fi
 }
 
@@ -138,8 +178,306 @@ sha256_of() {
   elif command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{ print $1 }'
   else
-    die "sha256sum or shasum is required"
+    printf 'webtile-install: sha256sum or shasum is required\n' >&2
+    return 1
   fi
+}
+
+# strip_ansi_file removes ANSI CSI, OSC, and standard ESC sequences (plus trailing CR)
+# from $1 and writes plain text to $2.
+strip_ansi_file() {
+  LC_ALL=C awk '
+    {
+      gsub(/\033\[[0-9:;<=>?]*[\040-\057]*[@-~]/, "")
+      gsub(/\033\][^\007\033]*(\007|\033\\)/, "")
+      gsub(/\033[\040-\057]*[\060-\176]/, "")
+      sub(/\r$/, "")
+      print
+    }
+  ' "$1" > "$2"
+}
+
+init_tmp_files() {
+  TMP_DIR=$(mktemp -d) || die "mktemp -d failed"
+  SETUP_RAW_OUT="$TMP_DIR/setup.raw.out"
+  SETUP_RAW_ERR="$TMP_DIR/setup.raw.err"
+  SETUP_CLEAN_OUT="$TMP_DIR/setup.clean.out"
+  SETUP_CLEAN_ERR="$TMP_DIR/setup.clean.err"
+  SUMMARY_INSTALL_TSV="$TMP_DIR/install.tsv"
+  SUMMARY_SETUP_TSV="$TMP_DIR/setup.tsv"
+  : > "$SUMMARY_INSTALL_TSV"
+  : > "$SUMMARY_SETUP_TSV"
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
+}
+
+sanitize_tsv_field() {
+  printf '%s' "$1" | tr '\t\r\n' '   '
+}
+
+record_install_status() {
+  ris_prod=$1
+  ris_status=$2
+  ris_detail=$(sanitize_tsv_field "${3:-}")
+  printf '%s\t%s\t%s\n' "$ris_prod" "$ris_status" "$ris_detail" >> "$SUMMARY_INSTALL_TSV"
+}
+
+record_setup_product() {
+  printf 'PRODUCT\t%s\t%s\n' "$1" "$2" >> "$SUMMARY_SETUP_TSV"
+}
+
+record_setup_summary() {
+  rss_prod=$1
+  rss_rc=$2
+  rss_out=$3
+  rss_err=$4
+  LC_ALL=C awk -v prod="$rss_prod" -v rc="$rss_rc" -v out_file="$rss_out" -v err_file="$rss_err" '
+    function map_harness(lbl,    rest_id) {
+      if (lbl == "Claude Code (claude)") return "claude"
+      if (lbl == "Antigravity (agy)") return "agy"
+      if (lbl == "Codex CLI (codex)") return "codex"
+      if (lbl == "Grok Build (grok)" || lbl == "Grok Build / Cursor (grok, ~/.cursor/mcp.json)") return "grok"
+      if (lbl == "Pi (pi)") return "pi"
+      if (lbl == "opencode (opencode)") return "opencode"
+      if (lbl ~ /^Agent skill/ || lbl ~ / hooks$/) return ""
+      if (match(lbl, / \([a-z][a-z0-9_-]*\)$/)) {
+        rest_id = substr(lbl, RSTART + 2, RLENGTH - 3)
+        if (rest_id != "previous") return rest_id
+      }
+      return ""
+    }
+    function clean_line(s) {
+      gsub(/\t/, " ", s)
+      sub(/^[ \t]+/, "", s)
+      sub(/[ \t]+$/, "", s)
+      return s
+    }
+    FILENAME == out_file {
+      if (index($0, "No terminal to answer on") > 0 || $0 == "Nothing was changed." || $0 == "No tools were changed.") {
+        no_apply = 1
+      }
+      if ($0 ~ /^[ \t]/ || $0 == "") next
+      pos = index($0, ":")
+      if (pos == 0) next
+      label = substr($0, 1, pos - 1)
+      rest = substr($0, pos + 1)
+      sub(/^[ \t]+/, "", rest)
+      h = map_harness(label)
+      if (h == "") {
+        if (rest ~ /^failed([, (]|$)/) {
+          f_count++
+          f_lines[f_count] = clean_line(label ": " rest)
+        }
+        next
+      }
+      if (!(h in h_seen)) {
+        h_seen[h] = 1
+        h_count++
+        h_order[h_count] = h
+      }
+      if (rest ~ /^added([, (]|$)/) {
+        h_state[h] = "added"
+      } else if (rest ~ /^already added([, ;]|$)/) {
+        h_state[h] = "already added"
+      } else if (rest ~ /^updated([, (]|$)/) {
+        h_state[h] = "updated"
+      } else if (rest ~ /^skipped([, (]|$)/ || rest ~ /^by hand([, (]|$)/) {
+        h_state[h] = "skipped"
+      } else if (rest ~ /^failed([, (]|$)/) {
+        h_state[h] = "failed"
+        if (rest ~ /^failed,[ \t]*/) {
+          f_count++
+          f_lines[f_count] = clean_line(label ": " rest)
+        }
+      } else if (rest ~ /^(add|update|remove)([ (]|$)/) {
+        if (!(h in h_state)) {
+          h_state[h] = "planned"
+        }
+      }
+      next
+    }
+    FILENAME == err_file {
+      ln = clean_line($0)
+      if (ln != "") {
+        e_count++
+        e_lines[e_count] = ln
+      }
+      next
+    }
+    END {
+      for (i = 1; i <= h_count; i++) {
+        h = h_order[i]
+        if (h_state[h] == "planned") {
+          h_state[h] = (rc + 0 != 0) ? "failed" : "skipped"
+        }
+      }
+      if (rc + 0 != 0) {
+        p_status = "failed"
+      } else if (no_apply == 1) {
+        p_status = "skipped"
+      } else {
+        p_status = "ok"
+      }
+      printf "PRODUCT\t%s\t%s\n", prod, p_status
+      for (i = 1; i <= h_count; i++) {
+        h = h_order[i]
+        if (h_state[h] != "") {
+          printf "HARNESS\t%s\t%s\t%s\n", prod, h, h_state[h]
+        }
+      }
+      if (rc + 0 != 0) {
+        if (e_count > 0) {
+          limit = (e_count > 8) ? 8 : e_count
+          for (i = 1; i <= limit; i++) {
+            printf "FAIL\t%s\t%s\n", prod, e_lines[i]
+          }
+        } else if (f_count > 0) {
+          limit = (f_count > 8) ? 8 : f_count
+          for (i = 1; i <= limit; i++) {
+            printf "FAIL\t%s\t%s\n", prod, f_lines[i]
+          }
+        } else {
+          printf "FAIL\t%s\tsetup exited with status %s\n", prod, rc
+        }
+      }
+    }
+  ' "$rss_out" "$rss_err"
+}
+
+print_summary_table() {
+  pst_exit=$1
+  pst_failed_prods=${2:-}
+  LC_ALL=C awk -F'\t' \
+    -v selected="$SELECTED_LIST" \
+    -v exit_code="$pst_exit" \
+    -v failed_prods="$pst_failed_prods" \
+    -v install_tsv="$SUMMARY_INSTALL_TSV" \
+    -v setup_tsv="$SUMMARY_SETUP_TSV" '
+    function repeat_dash(n,    s, i) {
+      s = ""
+      for (i = 0; i < n; i++) s = s "-"
+      return s
+    }
+    function pad_right(s, n) {
+      while (length(s) < n) s = s " "
+      return s
+    }
+    FILENAME == install_tsv {
+      if ($1 != "") {
+        inst_status[$1] = $2
+        if ($3 != "" && install_reason == "") install_reason = $3
+      }
+      next
+    }
+    FILENAME == setup_tsv {
+      if ($1 == "PRODUCT") {
+        setup_status[$2] = $3
+      } else if ($1 == "HARNESS") {
+        p = $2; h = $3; st = $4
+        cell[p, h] = st
+        if (!(h in seen_h)) {
+          seen_h[h] = 1
+          raw_h_count++
+          raw_h[raw_h_count] = h
+        }
+      } else if ($1 == "FAIL") {
+        fail_count++
+        fail_prod[fail_count] = $2
+        fail_msg[fail_count] = $3
+      }
+      next
+    }
+    END {
+      n_prods = split(selected, prods, " ")
+      n_canon = split("claude agy codex grok pi opencode", canon, " ")
+      h_count = 0
+      for (i = 1; i <= n_canon; i++) {
+        h = canon[i]
+        if (h in seen_h) {
+          h_count++
+          harnesses[h_count] = h
+          added_h[h] = 1
+        }
+      }
+      for (i = 1; i <= raw_h_count; i++) {
+        h = raw_h[i]
+        if (!(h in added_h)) {
+          h_count++
+          harnesses[h_count] = h
+          added_h[h] = 1
+        }
+      }
+
+      ncols = 3 + h_count
+      hdr[1] = "PRODUCT"
+      hdr[2] = "INSTALL"
+      hdr[3] = "SETUP"
+      for (i = 1; i <= h_count; i++) {
+        hdr[3 + i] = toupper(harnesses[i])
+      }
+      for (c = 1; c <= ncols; c++) {
+        w[c] = length(hdr[c])
+      }
+
+      all_setup_skipped = 1
+      for (r = 1; r <= n_prods; r++) {
+        p = prods[r]
+        val[r, 1] = p
+        val[r, 2] = (p in inst_status) ? inst_status[p] : "not run"
+        val[r, 3] = (p in setup_status) ? setup_status[p] : "not run"
+        if (val[r, 3] != "skipped") all_setup_skipped = 0
+        for (i = 1; i <= h_count; i++) {
+          h = harnesses[i]
+          val[r, 3 + i] = ((p, h) in cell) ? cell[p, h] : "-"
+        }
+        for (c = 1; c <= ncols; c++) {
+          if (length(val[r, c]) > w[c]) w[c] = length(val[r, c])
+        }
+      }
+
+      printf "\nSummary:\n"
+      for (c = 1; c <= ncols; c++) {
+        if (c < ncols) printf "%s  ", pad_right(hdr[c], w[c])
+        else printf "%s\n", hdr[c]
+      }
+      for (c = 1; c <= ncols; c++) {
+        d = repeat_dash(w[c])
+        if (c < ncols) printf "%s  ", d
+        else printf "%s\n", d
+      }
+      for (r = 1; r <= n_prods; r++) {
+        for (c = 1; c <= ncols; c++) {
+          if (c < ncols) printf "%s  ", pad_right(val[r, c], w[c])
+          else printf "%s\n", val[r, c]
+        }
+      }
+
+      if (fail_count > 0) {
+        printf "\nSetup failures (all selected binaries installed and verified):\n"
+        for (i = 1; i <= fail_count; i++) {
+          printf "  - %s: %s\n", fail_prod[i], fail_msg[i]
+        }
+      }
+
+      printf "\n"
+      if (exit_code + 0 == 0) {
+        if (all_setup_skipped == 1) {
+          printf "All selected binaries installed and verified; setup skipped (exit 0).\n"
+        } else {
+          printf "All selected binaries installed and verified; setup completed (exit 0).\n"
+        }
+      } else if (exit_code + 0 == 1) {
+        if (install_reason != "") {
+          printf "Install failed (exit 1): %s\n", install_reason
+        } else {
+          printf "Install failed (exit 1).\n"
+        }
+      } else if (exit_code + 0 == 3) {
+        printf "Partial setup failure (exit 3): all selected binaries installed and verified, but setup failed for: %s.\n", failed_prods
+        printf "Re-run \"<binary> setup\" after resolving the errors above.\n"
+      }
+    }
+  ' "$SUMMARY_INSTALL_TSV" "$SUMMARY_SETUP_TSV"
 }
 
 cleanup_current_product_tmp() {
@@ -163,16 +501,22 @@ cleanup_current_product_tmp() {
     rmdir -- "$CUR_TMP_PROD" 2>/dev/null || true
     CUR_TMP_PROD=""
   fi
+  if [ -n "$INSTALL_TMP" ] && [ -f "$INSTALL_TMP" ]; then
+    rm -f -- "$INSTALL_TMP"
+    INSTALL_TMP=""
+  fi
 }
 
 # shellcheck disable=SC2329 # cleanup runs from the EXIT trap.
 cleanup() {
   cleanup_current_product_tmp
+  for cf in "$SETUP_RAW_OUT" "$SETUP_RAW_ERR" "$SETUP_CLEAN_OUT" "$SETUP_CLEAN_ERR" "$SUMMARY_INSTALL_TSV" "$SUMMARY_SETUP_TSV"; do
+    if [ -n "$cf" ] && [ -f "$cf" ]; then
+      rm -f -- "$cf"
+    fi
+  done
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
     rmdir -- "$TMP_DIR" 2>/dev/null || true
-  fi
-  if [ -n "$INSTALL_TMP" ] && [ -f "$INSTALL_TMP" ]; then
-    rm -f -- "$INSTALL_TMP"
   fi
 }
 
@@ -204,7 +548,7 @@ resolve_products() {
         *[!0-9]*) ;;
         [0-9]*)
           rp_resolved=$(lookup_product_by_index "$rp_tok")
-          [ -n "$rp_resolved" ] || { set +f; die "unknown product number: $rp_tok"; }
+          [ -n "$rp_resolved" ] || { set +f; die_usage "unknown product number: $rp_tok"; }
           ;;
       esac
     fi
@@ -213,7 +557,7 @@ resolve_products() {
         rp_resolved=$PROD_ID
       else
         set +f
-        die "unknown product: $rp_tok (valid products: $(all_catalog_ids), all; run with --list to inspect)"
+        die_usage "unknown product: $rp_tok (valid products: $(all_catalog_ids), all; run with --list to inspect)"
       fi
     fi
     case " $SELECTED_LIST " in
@@ -222,7 +566,7 @@ resolve_products() {
     esac
   done
   set +f
-  [ -n "$SELECTED_LIST" ] || die "no products selected; specify --products <list|all> or run with --list"
+  [ -n "$SELECTED_LIST" ] || die_usage "no products selected; specify --products <list|all> or run with --list"
 }
 
 prompt_products_tty() {
@@ -264,7 +608,8 @@ EOF
 }
 
 shell_profile() {
-  shell_name=${SHELL##*/}
+  shell_name=${SHELL:-}
+  shell_name=${shell_name##*/}
   case "$shell_name" in
     zsh)
       PROFILE_FILE="${ZDOTDIR:-$HOME}/.zshrc"
@@ -431,7 +776,7 @@ while [ "$ARG_COUNT" -gt 0 ]; do
     --add-to-path) ADD_TO_PATH=1 ;;
     --no-modify-path) NO_MODIFY_PATH=1 ;;
     --dir)
-      [ "$ARG_COUNT" -gt 0 ] || die "--dir requires a directory path"
+      [ "$ARG_COUNT" -gt 0 ] || die_usage "--dir requires a directory path"
       DIR_OVERRIDE=$1
       shift
       ARG_COUNT=$((ARG_COUNT - 1))
@@ -444,7 +789,7 @@ while [ "$ARG_COUNT" -gt 0 ]; do
       RAW_PRODUCTS="${RAW_PRODUCTS:+$RAW_PRODUCTS,}all"
       ;;
     --products)
-      [ "$ARG_COUNT" -gt 0 ] || die "--products requires a value (for example --products search or --products all)"
+      [ "$ARG_COUNT" -gt 0 ] || die_usage "--products requires a value (for example --products search or --products all)"
       val=$1
       shift
       ARG_COUNT=$((ARG_COUNT - 1))
@@ -457,7 +802,7 @@ while [ "$ARG_COUNT" -gt 0 ]; do
       RAW_PRODUCTS="${RAW_PRODUCTS:+$RAW_PRODUCTS,}$val"
       ;;
     --uninstall)
-      [ "$ARG_COUNT" -gt 0 ] || die "--uninstall requires a product list or all"
+      [ "$ARG_COUNT" -gt 0 ] || die_usage "--uninstall requires a product list or all"
       val=$1
       shift
       ARG_COUNT=$((ARG_COUNT - 1))
@@ -470,31 +815,40 @@ while [ "$ARG_COUNT" -gt 0 ]; do
       RAW_UNINSTALL="${RAW_UNINSTALL:+$RAW_UNINSTALL,}$val"
       ;;
     --hooks)
-      [ "$ARG_COUNT" -gt 0 ] || die "--hooks requires on or off"
+      [ "$ARG_COUNT" -gt 0 ] || die_usage "--hooks requires on or off"
       val=$1
       shift
       ARG_COUNT=$((ARG_COUNT - 1))
       case "$val" in
         on | off) HOOKS_OPT=$val ;;
-        *) die "--hooks must be on or off (got: $val)" ;;
+        *) die_usage "--hooks must be on or off (got: $val)" ;;
       esac
       ;;
     --hooks=*)
       val=${arg#--hooks=}
       case "$val" in
         on | off) HOOKS_OPT=$val ;;
-        *) die "--hooks must be on or off (got: $val)" ;;
+        *) die_usage "--hooks must be on or off (got: $val)" ;;
       esac
       ;;
     --update-check)
-      [ "$ARG_COUNT" -gt 0 ] || die "--update-check requires on or off"
+      [ "$ARG_COUNT" -gt 0 ] || die_usage "--update-check requires on or off"
       val=$1
       shift
       ARG_COUNT=$((ARG_COUNT - 1))
+      case "$val" in
+        on | off) ;;
+        *) die_usage "--update-check must be on or off (got: $val)" ;;
+      esac
       HAS_UPDATE_CHECK=1
       set -- "$@" "--update-check=$val"
       ;;
     --update-check=*)
+      val=${arg#--update-check=}
+      case "$val" in
+        on | off) ;;
+        *) die_usage "--update-check must be on or off (got: $val)" ;;
+      esac
       HAS_UPDATE_CHECK=1
       set -- "$@" "$arg"
       ;;
@@ -519,14 +873,14 @@ if [ "$LIST_ONLY" = 1 ]; then
 fi
 
 if [ "$ADD_TO_PATH" = 1 ] && [ "$NO_MODIFY_PATH" = 1 ]; then
-  die "--add-to-path and --no-modify-path cannot be used together"
+  die_usage "--add-to-path and --no-modify-path cannot be used together"
 fi
 if [ "$PRODUCTS_SET" = 1 ] && [ "$UNINSTALL_SET" = 1 ]; then
-  die "--products and --uninstall cannot be used together"
+  die_usage "--products and --uninstall cannot be used together"
 fi
 
 if [ "$(id -u)" = 0 ] && [ "${ALLOW_ROOT:-0}" != 1 ]; then
-  die "refusing to run as root; install as a regular user or set ALLOW_ROOT=1"
+  die_usage "refusing to run as root; install as a regular user or set ALLOW_ROOT=1"
 fi
 
 case "$(uname -s)" in
@@ -581,10 +935,11 @@ if [ "$UNINSTALL_SET" = 1 ]; then
           ;;
       esac
     else
-      die "uninstall requires --yes when no terminal is available"
+      die_usage "uninstall requires --yes when no terminal is available"
     fi
   fi
 
+  init_tmp_files
   for prod_id in $SELECTED_LIST; do
     lookup_product "$prod_id"
     dest="$INSTALL_DIR/$PROD_BIN"
@@ -630,7 +985,15 @@ if [ "$UNINSTALL_SET" = 1 ]; then
       fi
     fi
     if [ "$RUN_SETUP" = 1 ] && [ "$safe_to_exec" = 1 ] && [ -x "$dest" ]; then
-      "$dest" setup --undo --yes || true
+      "$dest" setup --undo --yes > "$SETUP_RAW_OUT" 2> "$SETUP_RAW_ERR" || true
+      strip_ansi_file "$SETUP_RAW_OUT" "$SETUP_CLEAN_OUT"
+      strip_ansi_file "$SETUP_RAW_ERR" "$SETUP_CLEAN_ERR"
+      if [ -s "$SETUP_CLEAN_OUT" ]; then
+        cat "$SETUP_CLEAN_OUT"
+      fi
+      if [ -s "$SETUP_CLEAN_ERR" ]; then
+        cat "$SETUP_CLEAN_ERR" >&2
+      fi
     fi
     if [ "$safe_to_exec" = 1 ]; then
       stop_daemon_for_bin "$dest"
@@ -670,17 +1033,16 @@ case ":$PATH:" in
   *":$INSTALL_DIR:"*) PATH_AT_START=1 ;;
 esac
 
-TMP_DIR=$(mktemp -d) || die "mktemp -d failed"
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
+init_tmp_files
 
 mkdir -p "$INSTALL_DIR"
 
 install_product() {
-  lookup_product "$1" || die "internal error: unknown product $1"
+  INSTALL_FAIL_REASON=""
+  lookup_product "$1" || { fail_install "internal error: unknown product $1"; return 1; }
   ip_upper=$(printf '%s' "$PROD_ID" | tr '[:lower:]-' '[:upper:]_')
   case "$ip_upper" in
-    *[!A-Z0-9_]*) die "invalid catalog product ID: $PROD_ID" ;;
+    *[!A-Z0-9_]*) fail_install "invalid catalog product ID: $PROD_ID"; return 1 ;;
   esac
 
   eval "ip_ver=\${VERSION_${ip_upper}:-}"
@@ -696,9 +1058,15 @@ install_product() {
   fi
 
   if [ -z "$ip_ver" ]; then
-    ip_ver=$(fetch_text 1 "https://api.github.com/repos/$PROD_REPO/releases/latest" |
-      sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
-    [ -n "$ip_ver" ] || die "could not read the latest release version for $PROD_ID ($PROD_REPO) from the GitHub API"
+    if ! ip_rel_json=$(fetch_text 1 "https://api.github.com/repos/$PROD_REPO/releases/latest"); then
+      fail_install "could not read the latest release version for $PROD_ID ($PROD_REPO) from the GitHub API"
+      return 1
+    fi
+    ip_ver=$(printf '%s\n' "$ip_rel_json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ -z "$ip_ver" ]; then
+      fail_install "could not read the latest release version for $PROD_ID ($PROD_REPO) from the GitHub API"
+      return 1
+    fi
   fi
   ip_ver=${ip_ver#v}
 
@@ -714,8 +1082,10 @@ install_product() {
 
   if [ -n "$ip_base_override" ]; then
     ip_base=${ip_base_override%/}
-    fetch_to_file "$ip_https_only" "$ip_base/checksums.txt" "$CUR_TMP_SUMS" ||
-      die "download failed: $ip_base/checksums.txt"
+    if ! fetch_to_file "$ip_https_only" "$ip_base/checksums.txt" "$CUR_TMP_SUMS"; then
+      fail_install "download failed: $ip_base/checksums.txt"
+      return 1
+    fi
   elif [ -n "${BASE_URL:-}" ]; then
     ip_root=${BASE_URL%/}
     if fetch_to_file 0 "$ip_root/$PROD_ID/checksums.txt" "$CUR_TMP_SUMS" 2>/dev/null; then
@@ -723,42 +1093,65 @@ install_product() {
     elif fetch_to_file 0 "$ip_root/checksums.txt" "$CUR_TMP_SUMS"; then
       ip_base="$ip_root"
     else
-      die "download failed: $ip_root/$PROD_ID/checksums.txt (and $ip_root/checksums.txt)"
+      fail_install "download failed: $ip_root/$PROD_ID/checksums.txt (and $ip_root/checksums.txt)"
+      return 1
     fi
   else
     ip_base="https://github.com/$PROD_REPO/releases/download/v$ip_ver"
-    fetch_to_file 1 "$ip_base/checksums.txt" "$CUR_TMP_SUMS" ||
-      die "download failed: $ip_base/checksums.txt"
+    if ! fetch_to_file 1 "$ip_base/checksums.txt" "$CUR_TMP_SUMS"; then
+      fail_install "download failed: $ip_base/checksums.txt"
+      return 1
+    fi
   fi
 
-  fetch_to_file "$ip_https_only" "$ip_base/$ip_asset" "$CUR_TMP_ASSET" ||
-    die "download failed: $ip_base/$ip_asset"
+  if ! fetch_to_file "$ip_https_only" "$ip_base/$ip_asset" "$CUR_TMP_ASSET"; then
+    fail_install "download failed: $ip_base/$ip_asset"
+    return 1
+  fi
 
   ip_expected=$(awk -v name="$ip_asset" '{ f = $2; sub(/^\*/, "", f); if (f == name) { count++; sum = $1 } } END { if (count == 1) print sum }' \
     "$CUR_TMP_SUMS")
-  [ -n "$ip_expected" ] || die "checksums.txt has no unique entry for $ip_asset"
-
-  ip_actual=$(sha256_of "$CUR_TMP_ASSET")
-  if [ "$ip_actual" != "$ip_expected" ]; then
-    die "SHA-256 mismatch for $ip_asset: expected $ip_expected, got $ip_actual"
+  if [ -z "$ip_expected" ]; then
+    fail_install "checksums.txt has no unique entry for $ip_asset"
+    return 1
   fi
 
-  tar -xzf "$CUR_TMP_ASSET" -C "$CUR_TMP_EXTRACT" "$PROD_BIN"
-  [ ! -L "$CUR_TMP_BIN" ] && [ -f "$CUR_TMP_BIN" ] || die "archive $ip_asset does not contain regular $PROD_BIN"
+  if ! ip_actual=$(sha256_of "$CUR_TMP_ASSET") || [ -z "$ip_actual" ]; then
+    fail_install "could not compute SHA-256 for $ip_asset"
+    return 1
+  fi
+  if [ "$ip_actual" != "$ip_expected" ]; then
+    fail_install "SHA-256 mismatch for $ip_asset: expected $ip_expected, got $ip_actual"
+    return 1
+  fi
+
+  if ! tar -xzf "$CUR_TMP_ASSET" -C "$CUR_TMP_EXTRACT" "$PROD_BIN"; then
+    fail_install "failed to extract $PROD_BIN from $ip_asset"
+    return 1
+  fi
+  if [ -L "$CUR_TMP_BIN" ] || [ ! -f "$CUR_TMP_BIN" ]; then
+    fail_install "archive $ip_asset does not contain regular $PROD_BIN"
+    return 1
+  fi
 
   ip_dest="$INSTALL_DIR/$PROD_BIN"
-  [ ! -d "$ip_dest" ] || die "$ip_dest is a directory; remove it or set INSTALL_DIR"
+  if [ -d "$ip_dest" ]; then
+    fail_install "$ip_dest is a directory; remove it or set INSTALL_DIR"
+    return 1
+  fi
   case "$ip_dest" in
     */Cellar/* | */Caskroom/* | */homebrew/* | */linuxbrew/* | /usr/bin/* | /bin/* | /usr/sbin/* | /usr/lib/* | */nix/store/* | */snap/* | */go/bin/*)
       if [ "${FORCE:-0}" != 1 ]; then
-        die "$ip_dest is in a package-manager path; upgrade with your package manager or set FORCE=1"
+        fail_install "$ip_dest is in a package-manager path; upgrade with your package manager or set FORCE=1"
+        return 1
       fi
       printf 'webtile-install: warning: overwriting package-managed path %s\n' "$ip_dest" >&2
       ;;
   esac
   if [ -L "$ip_dest" ]; then
     if [ "${FORCE:-0}" != 1 ]; then
-      die "$ip_dest is a symlink not owned by webtile-install; remove it or set FORCE=1 to replace"
+      fail_install "$ip_dest is a symlink not owned by webtile-install; remove it or set FORCE=1 to replace"
+      return 1
     fi
     printf 'webtile-install: warning: replacing symlink %s\n' "$ip_dest" >&2
   elif [ -e "$ip_dest" ]; then
@@ -767,21 +1160,24 @@ install_product() {
     ip_cur_uid=$(id -u)
     if [ "$ip_owner_uid" != "$ip_cur_uid" ]; then
       if [ "${FORCE:-0}" != 1 ]; then
-        die "$ip_dest is owned by uid $ip_owner_uid (current uid $ip_cur_uid); remove it or set FORCE=1 to overwrite"
+        fail_install "$ip_dest is owned by uid $ip_owner_uid (current uid $ip_cur_uid); remove it or set FORCE=1 to overwrite"
+        return 1
       fi
       printf 'webtile-install: warning: overwriting %s owned by uid %s\n' "$ip_dest" "$ip_owner_uid" >&2
     elif [ ! -f "$ip_dest" ] || ! LC_ALL=C grep -q -F "$ip_marker" "$ip_dest" 2>/dev/null; then
       if [ "${FORCE:-0}" != 1 ]; then
-        die "$ip_dest already exists and does not appear to be $PROD_BIN; remove it or set FORCE=1 to overwrite"
+        fail_install "$ip_dest already exists and does not appear to be $PROD_BIN; remove it or set FORCE=1 to overwrite"
+        return 1
       fi
       printf 'webtile-install: warning: overwriting existing file %s\n' "$ip_dest" >&2
     fi
   fi
 
   INSTALL_TMP="$INSTALL_DIR/.${PROD_BIN}.tmp.$$"
-  cp "$CUR_TMP_BIN" "$INSTALL_TMP"
-  chmod 755 "$INSTALL_TMP"
-  mv -f "$INSTALL_TMP" "$ip_dest"
+  if ! cp "$CUR_TMP_BIN" "$INSTALL_TMP" || ! chmod 755 "$INSTALL_TMP" || ! mv -f "$INSTALL_TMP" "$ip_dest"; then
+    fail_install "failed to place $PROD_BIN at $ip_dest"
+    return 1
+  fi
   INSTALL_TMP=""
 
   cleanup_current_product_tmp
@@ -790,10 +1186,27 @@ install_product() {
 }
 
 INSTALLED_BINS=""
+INSTALL_FAILED=0
 for prod_id in $SELECTED_LIST; do
-  install_product "$prod_id"
-  INSTALLED_BINS="${INSTALLED_BINS:+$INSTALLED_BINS }$PROD_BIN"
+  if [ "$INSTALL_FAILED" = 1 ]; then
+    record_install_status "$prod_id" "not run" ""
+    record_setup_product "$prod_id" "not run"
+    continue
+  fi
+  if install_product "$prod_id"; then
+    INSTALLED_BINS="${INSTALLED_BINS:+$INSTALLED_BINS }$PROD_BIN"
+    record_install_status "$prod_id" "installed" ""
+  else
+    INSTALL_FAILED=1
+    record_install_status "$prod_id" "failed" "$INSTALL_FAIL_REASON"
+    record_setup_product "$prod_id" "not run"
+  fi
 done
+
+if [ "$INSTALL_FAILED" = 1 ]; then
+  print_summary_table 1 ""
+  exit 1
+fi
 
 if [ "$PATH_AT_START" = 0 ]; then
   shell_profile
@@ -818,9 +1231,12 @@ if [ "$PATH_AT_START" = 0 ]; then
 fi
 
 if [ "$RUN_SETUP" = 0 ]; then
-  for bin in $INSTALLED_BINS; do
-    printf 'note: setup skipped; run "%s/%s setup" to connect %s to your agents\n' "$INSTALL_DIR" "$bin" "$bin"
+  for prod_id in $SELECTED_LIST; do
+    lookup_product "$prod_id"
+    printf 'note: setup skipped; run "%s/%s setup" to connect %s to your agents\n' "$INSTALL_DIR" "$PROD_BIN" "$PROD_BIN"
+    record_setup_product "$prod_id" "skipped"
   done
+  print_summary_table 0 ""
   exit 0
 fi
 
@@ -832,14 +1248,24 @@ supports_hooks_flag() {
   "$1" setup --help 2>&1 | grep -Eq '(^|[[:space:]])--?hooks([[:space:]=]|$)'
 }
 
-run_product_setup() {
-  rps_bin=$1
+run_product_setup_captured() {
+  rpsc_bin=$1
   shift
+  rpsc_rc=0
   if [ "$PATH_AT_START" = 1 ]; then
-    PATH="$INSTALL_DIR:$PATH" "$INSTALL_DIR/$rps_bin" setup "$@"
+    PATH="$INSTALL_DIR:$PATH" "$INSTALL_DIR/$rpsc_bin" setup "$@" > "$SETUP_RAW_OUT" 2> "$SETUP_RAW_ERR" || rpsc_rc=$?
   else
-    "$INSTALL_DIR/$rps_bin" setup "$@"
+    "$INSTALL_DIR/$rpsc_bin" setup "$@" > "$SETUP_RAW_OUT" 2> "$SETUP_RAW_ERR" || rpsc_rc=$?
   fi
+  strip_ansi_file "$SETUP_RAW_OUT" "$SETUP_CLEAN_OUT"
+  strip_ansi_file "$SETUP_RAW_ERR" "$SETUP_CLEAN_ERR"
+  if [ -s "$SETUP_CLEAN_OUT" ]; then
+    cat "$SETUP_CLEAN_OUT"
+  fi
+  if [ -s "$SETUP_CLEAN_ERR" ]; then
+    cat "$SETUP_CLEAN_ERR" >&2
+  fi
+  return "$rpsc_rc"
 }
 
 # Q5: Coordinated single preview + single confirmation across multiple installed products.
@@ -848,9 +1274,9 @@ if [ "$HAS_YES" = 0 ] && tty_available; then
   for bin in $INSTALLED_BINS; do
     printf -- '--- %s ---\n' "$bin"
     if [ -n "$HOOKS_OPT" ] && supports_hooks_flag "$INSTALL_DIR/$bin"; then
-      run_product_setup "$bin" --dry-run "$@" "--hooks=$HOOKS_OPT" || true
+      run_product_setup_captured "$bin" --dry-run "$@" "--hooks=$HOOKS_OPT" || true
     else
-      run_product_setup "$bin" --dry-run "$@" || true
+      run_product_setup_captured "$bin" --dry-run "$@" || true
     fi
   done
 
@@ -861,6 +1287,10 @@ if [ "$HAS_YES" = 0 ] && tty_available; then
     "" | y | Y | yes | YES | Yes) ;;
     *)
       printf 'setup skipped; nothing changed in agent configs\n'
+      for prod_id in $SELECTED_LIST; do
+        record_setup_product "$prod_id" "skipped"
+      done
+      print_summary_table 0 ""
       exit 0
       ;;
   esac
@@ -905,16 +1335,26 @@ if [ "$HAS_YES" = 1 ] && [ "$HAS_UPDATE_CHECK" = 0 ]; then
   set -- "$@" --update-check=off
 fi
 
-overall_status=0
-for bin in $INSTALLED_BINS; do
+SETUP_FAILURES=0
+FAILED_SETUP_PRODS=""
+for prod_id in $SELECTED_LIST; do
+  lookup_product "$prod_id"
   setup_status=0
-  if [ -n "$HOOKS_OPT" ] && supports_hooks_flag "$INSTALL_DIR/$bin"; then
-    run_product_setup "$bin" "$@" "--hooks=$HOOKS_OPT" || setup_status=$?
+  if [ -n "$HOOKS_OPT" ] && supports_hooks_flag "$INSTALL_DIR/$PROD_BIN"; then
+    run_product_setup_captured "$PROD_BIN" "$@" "--hooks=$HOOKS_OPT" || setup_status=$?
   else
-    run_product_setup "$bin" "$@" || setup_status=$?
+    run_product_setup_captured "$PROD_BIN" "$@" || setup_status=$?
   fi
-  if [ "$setup_status" -ne 0 ] && [ "$overall_status" = 0 ]; then
-    overall_status=$setup_status
+  record_setup_summary "$PROD_ID" "$setup_status" "$SETUP_CLEAN_OUT" "$SETUP_CLEAN_ERR" >> "$SUMMARY_SETUP_TSV"
+  if [ "$setup_status" -ne 0 ]; then
+    SETUP_FAILURES=$((SETUP_FAILURES + 1))
+    FAILED_SETUP_PRODS="${FAILED_SETUP_PRODS:+$FAILED_SETUP_PRODS }$PROD_ID"
   fi
 done
-exit "$overall_status"
+
+if [ "$SETUP_FAILURES" -gt 0 ]; then
+  print_summary_table 3 "$FAILED_SETUP_PRODS"
+  exit 3
+fi
+print_summary_table 0 ""
+exit 0

@@ -1,8 +1,15 @@
 # Unified installer for Webtile products on Windows (https://webtile.sh/install.ps1).
 #
 # Installs or uninstalls one or more Webtile binaries from GitHub releases, verifies each SHA-256
-# checksum against checksums.txt, updates the user PATH once when needed, and coordinates setup
-# (Q5: single combined preview + single confirmation across multiple products).
+# checksum against checksums.txt, updates the user PATH once when needed, coordinates setup
+# (Q5: single combined preview + single confirmation across multiple products), strips ANSI
+# escape codes from relayed setup output, and prints a final product x harness summary table.
+#
+# Exit codes:
+#   0  All selected binaries installed and verified, and setup succeeded (or was skipped cleanly).
+#   1  Fatal install or uninstall failure (download, SHA-256 verification, extraction, or safety guard).
+#   2  Usage error (invalid or conflicting flags, unknown product, or refused Administrator invocation).
+#   3  Partial failure: all selected binaries installed and verified, but one or more setup steps failed.
 param(
     [switch]$List,
     [string]$Products = '',
@@ -60,15 +67,388 @@ param(
 
     function Show-WebtileUsage {
         Write-Output 'Usage: webtile-install.ps1 [-List] [-Products <csv|all>] [-All] [-Uninstall <csv|all>] [-Dir <path>] [-NoSetup] [-Yes] [-Harness <csv>] [-Hooks <on|off>] [-UpdateCheck <on|off>] [-DryRun] [-AllowRoot] [-NoModifyPath]'
+        Write-Output ''
+        Write-Output 'Exit codes:'
+        Write-Output '  0  Success (all selected binaries installed and verified; setup succeeded or skipped)'
+        Write-Output '  1  Fatal install/uninstall failure (download, SHA-256 verification, extraction, or safety guard)'
+        Write-Output '  2  Usage error (invalid or conflicting arguments, unknown product, or refused Administrator run)'
+        Write-Output '  3  Partial failure (all selected binaries installed and verified, but one or more setup steps failed)'
+    }
+
+    function Throw-WebtileUsage([string]$Message) {
+        throw (New-Object System.ArgumentException($Message))
+    }
+
+    function Remove-WebtileAnsi([string]$Text) {
+        if ([string]::IsNullOrEmpty($Text)) { return '' }
+        $clean = [regex]::Replace($Text, '\x1b\[[0-9:;<=>?]*[ -/]*[@-~]', '')
+        $clean = [regex]::Replace($clean, '\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)', '')
+        $clean = [regex]::Replace($clean, '\x1b[ -/]*[0-~]', '')
+        return $clean
+    }
+
+    function Format-WebtileWinArg([string]$Arg) {
+        if ($null -eq $Arg -or $Arg.Length -eq 0) { return '""' }
+        if ($Arg -notmatch '[\s"]') { return $Arg }
+        $sb = New-Object System.Text.StringBuilder
+        [void]$sb.Append('"')
+        $bsCount = 0
+        for ($i = 0; $i -lt $Arg.Length; $i++) {
+            $ch = $Arg[$i]
+            if ($ch -eq '\') {
+                $bsCount++
+            }
+            elseif ($ch -eq '"') {
+                [void]$sb.Append('\', ($bsCount * 2) + 1)
+                [void]$sb.Append('"')
+                $bsCount = 0
+            }
+            else {
+                if ($bsCount -gt 0) {
+                    [void]$sb.Append('\', $bsCount)
+                    $bsCount = 0
+                }
+                [void]$sb.Append($ch)
+            }
+        }
+        if ($bsCount -gt 0) {
+            [void]$sb.Append('\', $bsCount * 2)
+        }
+        [void]$sb.Append('"')
+        return $sb.ToString()
+    }
+
+    function Invoke-WebtileProcess([string]$FilePath, [string[]]$Arguments, [bool]$RelayOutput) {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $FilePath
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        if ($null -ne $psi.PSObject.Properties['ArgumentList']) {
+            foreach ($a in $Arguments) {
+                [void]$psi.ArgumentList.Add([string]$a)
+            }
+        }
+        else {
+            $quoted = @()
+            foreach ($a in $Arguments) {
+                $quoted += (Format-WebtileWinArg ([string]$a))
+            }
+            $psi.Arguments = $quoted -join ' '
+        }
+        $proc = New-Object System.Diagnostics.Process
+        $proc.StartInfo = $psi
+        try {
+            [void]$proc.Start()
+            $outTask = $proc.StandardOutput.ReadToEndAsync()
+            $errTask = $proc.StandardError.ReadToEndAsync()
+            $proc.WaitForExit()
+            $rawOut = $outTask.GetAwaiter().GetResult()
+            $rawErr = $errTask.GetAwaiter().GetResult()
+            $code = $proc.ExitCode
+        }
+        catch {
+            $errMsg = Remove-WebtileAnsi $_.Exception.Message
+            if ($RelayOutput -and -not [string]::IsNullOrEmpty($errMsg)) {
+                [Console]::Error.WriteLine($errMsg)
+            }
+            return [pscustomobject]@{
+                ExitCode = 1
+                Stdout   = ''
+                Stderr   = $errMsg
+            }
+        }
+        finally {
+            $proc.Dispose()
+        }
+        $cleanOut = Remove-WebtileAnsi $rawOut
+        $cleanErr = Remove-WebtileAnsi $rawErr
+        if ($RelayOutput) {
+            if (-not [string]::IsNullOrEmpty($cleanOut)) {
+                $outLines = ($cleanOut -replace "`r`n", "`n") -split "`n"
+                if ($outLines.Count -gt 0 -and $outLines[$outLines.Count - 1] -eq '') {
+                    if ($outLines.Count -eq 1) { $outLines = @() } else { $outLines = $outLines[0..($outLines.Count - 2)] }
+                }
+                foreach ($line in $outLines) {
+                    Write-Output ($line.TrimEnd("`r"))
+                }
+            }
+            if (-not [string]::IsNullOrEmpty($cleanErr)) {
+                $errLines = ($cleanErr -replace "`r`n", "`n") -split "`n"
+                if ($errLines.Count -gt 0 -and $errLines[$errLines.Count - 1] -eq '') {
+                    if ($errLines.Count -eq 1) { $errLines = @() } else { $errLines = $errLines[0..($errLines.Count - 2)] }
+                }
+                foreach ($line in $errLines) {
+                    [Console]::Error.WriteLine($line.TrimEnd("`r"))
+                }
+            }
+        }
+        return [pscustomobject]@{
+            ExitCode = $code
+            Stdout   = $cleanOut
+            Stderr   = $cleanErr
+        }
     }
 
     function Test-WebtileSupportsHooks([string]$BinPath) {
         try {
-            $helpText = (& $BinPath setup --help 2>&1 | Out-String)
+            $res = Invoke-WebtileProcess $BinPath @('setup', '--help') $false
+            $helpText = $res.Stdout + "`n" + $res.Stderr
             return $helpText -match '(?m)(^|\s)--?hooks(\s|=|$)'
         }
         catch {
             return $false
+        }
+    }
+
+    function Resolve-HarnessId([string]$Label) {
+        switch ($Label) {
+            'Claude Code (claude)' { return 'claude' }
+            'Antigravity (agy)' { return 'agy' }
+            'Codex CLI (codex)' { return 'codex' }
+            'Grok Build (grok)' { return 'grok' }
+            'Grok Build / Cursor (grok, ~/.cursor/mcp.json)' { return 'grok' }
+            'Pi (pi)' { return 'pi' }
+            'opencode (opencode)' { return 'opencode' }
+        }
+        if ($Label.StartsWith('Agent skill', [System.StringComparison]::Ordinal) -or $Label.EndsWith(' hooks', [System.StringComparison]::Ordinal)) {
+            return ''
+        }
+        if ($Label -match ' \(([a-z][a-z0-9_-]*)\)$') {
+            $candidate = $Matches[1]
+            if ($candidate -ne 'previous') { return $candidate }
+        }
+        return ''
+    }
+
+    function ConvertTo-WebtileSetupSummary([string]$ProductId, [int]$ExitCode, [string]$StdoutText, [string]$StderrText) {
+        $harnessOrder = @()
+        $harnessSeen = @{}
+        $harnessState = @{}
+        $failLines = @()
+        $errLines = @()
+        $noApply = $false
+
+        $outLines = @(($StdoutText -replace "`r`n", "`n") -split "`n")
+        foreach ($rawLine in $outLines) {
+            $line = $rawLine.TrimEnd("`r")
+            if ($line.IndexOf('No terminal to answer on', [System.StringComparison]::Ordinal) -ge 0 -or
+                $line -eq 'Nothing was changed.' -or
+                $line -eq 'No tools were changed.') {
+                $noApply = $true
+            }
+            if ([string]::IsNullOrEmpty($line) -or $line -match '^[ \t]') { continue }
+            $colonIdx = $line.IndexOf(':')
+            if ($colonIdx -lt 0) { continue }
+            $label = $line.Substring(0, $colonIdx)
+            $rest = $line.Substring($colonIdx + 1).TrimStart(' ', "`t")
+            $h = Resolve-HarnessId $label
+            if ([string]::IsNullOrEmpty($h)) {
+                if ($rest -match '^failed([, (]|$)') {
+                    $failLines += ($label + ': ' + $rest).Trim()
+                }
+                continue
+            }
+            if (-not $harnessSeen.ContainsKey($h)) {
+                $harnessSeen[$h] = $true
+                $harnessOrder += $h
+            }
+            if ($rest -match '^added([, (]|$)') {
+                $harnessState[$h] = 'added'
+            }
+            elseif ($rest -match '^already added([, ;]|$)') {
+                $harnessState[$h] = 'already added'
+            }
+            elseif ($rest -match '^updated([, (]|$)') {
+                $harnessState[$h] = 'updated'
+            }
+            elseif ($rest -match '^skipped([, (]|$)' -or $rest -match '^by hand([, (]|$)') {
+                $harnessState[$h] = 'skipped'
+            }
+            elseif ($rest -match '^failed([, (]|$)') {
+                $harnessState[$h] = 'failed'
+                if ($rest -match '^failed,[ \t]*') {
+                    $failLines += ($label + ': ' + $rest).Trim()
+                }
+            }
+            elseif ($rest -match '^(add|update|remove)([ (]|$)') {
+                if (-not $harnessState.ContainsKey($h)) {
+                    $harnessState[$h] = 'planned'
+                }
+            }
+        }
+
+        $stderrSplit = @(($StderrText -replace "`r`n", "`n") -split "`n")
+        foreach ($rawErr in $stderrSplit) {
+            $ln = ($rawErr.TrimEnd("`r") -replace "`t", ' ').Trim()
+            if (-not [string]::IsNullOrEmpty($ln)) {
+                $errLines += $ln
+            }
+        }
+
+        foreach ($h in $harnessOrder) {
+            if ($harnessState.ContainsKey($h) -and $harnessState[$h] -eq 'planned') {
+                if ($ExitCode -ne 0) { $harnessState[$h] = 'failed' } else { $harnessState[$h] = 'skipped' }
+            }
+        }
+
+        $prodStatus = 'ok'
+        if ($ExitCode -ne 0) {
+            $prodStatus = 'failed'
+        }
+        elseif ($noApply) {
+            $prodStatus = 'skipped'
+        }
+
+        $details = @()
+        if ($ExitCode -ne 0) {
+            if ($errLines.Count -gt 0) {
+                $limit = [Math]::Min($errLines.Count, 8)
+                for ($i = 0; $i -lt $limit; $i++) { $details += $errLines[$i] }
+            }
+            elseif ($failLines.Count -gt 0) {
+                $limit = [Math]::Min($failLines.Count, 8)
+                for ($i = 0; $i -lt $limit; $i++) { $details += $failLines[$i] }
+            }
+            else {
+                $details += "setup exited with status $ExitCode"
+            }
+        }
+
+        return [pscustomobject]@{
+            ProductId    = $ProductId
+            SetupStatus  = $prodStatus
+            HarnessOrder = $harnessOrder
+            HarnessState = $harnessState
+            Failures     = $details
+        }
+    }
+
+    function Write-WebtileSummaryTable($Selected, $InstallStatus, $SetupSummaries, [int]$ExitCode, [string]$InstallReason, [string[]]$FailedSetupProds) {
+        $seenHarnesses = @{}
+        $rawHarnesses = @()
+        foreach ($product in $Selected) {
+            $sum = $SetupSummaries[$product.Id]
+            if ($null -ne $sum -and $null -ne $sum.HarnessOrder) {
+                foreach ($h in $sum.HarnessOrder) {
+                    if (-not $seenHarnesses.ContainsKey($h)) {
+                        $seenHarnesses[$h] = $true
+                        $rawHarnesses += $h
+                    }
+                }
+            }
+        }
+
+        $harnesses = @()
+        $added = @{}
+        foreach ($c in @('claude', 'agy', 'codex', 'grok', 'pi', 'opencode')) {
+            if ($seenHarnesses.ContainsKey($c)) {
+                $harnesses += $c
+                $added[$c] = $true
+            }
+        }
+        foreach ($h in $rawHarnesses) {
+            if (-not $added.ContainsKey($h)) {
+                $harnesses += $h
+                $added[$h] = $true
+            }
+        }
+
+        $headers = @('PRODUCT', 'INSTALL', 'SETUP')
+        foreach ($h in $harnesses) {
+            $headers += $h.ToUpperInvariant()
+        }
+        $widths = @()
+        foreach ($hdr in $headers) { $widths += $hdr.Length }
+
+        $rows = @()
+        $allSetupSkipped = $true
+        foreach ($product in $Selected) {
+            $prodId = $product.Id
+            $iStat = if ($InstallStatus.ContainsKey($prodId)) { $InstallStatus[$prodId] } else { 'not run' }
+            $sum = $SetupSummaries[$prodId]
+            $sStat = if ($null -ne $sum) { $sum.SetupStatus } else { 'not run' }
+            if ($sStat -ne 'skipped') { $allSetupSkipped = $false }
+            $row = @($prodId, $iStat, $sStat)
+            foreach ($h in $harnesses) {
+                if ($null -ne $sum -and $null -ne $sum.HarnessState -and $sum.HarnessState.ContainsKey($h)) {
+                    $row += [string]$sum.HarnessState[$h]
+                }
+                else {
+                    $row += '-'
+                }
+            }
+            for ($c = 0; $c -lt $row.Count; $c++) {
+                if ($row[$c].Length -gt $widths[$c]) { $widths[$c] = $row[$c].Length }
+            }
+            $rows += ,$row
+        }
+
+        Write-Output ''
+        Write-Output 'Summary:'
+        $hdrParts = @()
+        $dashParts = @()
+        for ($c = 0; $c -lt $headers.Count; $c++) {
+            if ($c -lt ($headers.Count - 1)) {
+                $hdrParts += $headers[$c].PadRight($widths[$c])
+            }
+            else {
+                $hdrParts += $headers[$c]
+            }
+            $dashParts += ('-' * $widths[$c])
+        }
+        Write-Output ($hdrParts -join '  ')
+        Write-Output ($dashParts -join '  ')
+        foreach ($row in $rows) {
+            $parts = @()
+            for ($c = 0; $c -lt $row.Count; $c++) {
+                if ($c -lt ($row.Count - 1)) {
+                    $parts += $row[$c].PadRight($widths[$c])
+                }
+                else {
+                    $parts += $row[$c]
+                }
+            }
+            Write-Output ($parts -join '  ')
+        }
+
+        $anyFailDetails = $false
+        foreach ($product in $Selected) {
+            $sum = $SetupSummaries[$product.Id]
+            if ($null -ne $sum -and $sum.Failures.Count -gt 0) {
+                if (-not $anyFailDetails) {
+                    Write-Output ''
+                    Write-Output 'Setup failures (all selected binaries installed and verified):'
+                    $anyFailDetails = $true
+                }
+                foreach ($msg in $sum.Failures) {
+                    Write-Output ("  - $($product.Id): $msg")
+                }
+            }
+        }
+
+        Write-Output ''
+        if ($ExitCode -eq 0) {
+            if ($allSetupSkipped) {
+                Write-Output 'All selected binaries installed and verified; setup skipped (exit 0).'
+            }
+            else {
+                Write-Output 'All selected binaries installed and verified; setup completed (exit 0).'
+            }
+        }
+        elseif ($ExitCode -eq 1) {
+            if (-not [string]::IsNullOrEmpty($InstallReason)) {
+                Write-Output ("Install failed (exit 1): $InstallReason")
+            }
+            else {
+                Write-Output 'Install failed (exit 1).'
+            }
+        }
+        elseif ($ExitCode -eq 3) {
+            $failedList = ($FailedSetupProds -join ' ')
+            Write-Output ("Partial setup failure (exit 3): all selected binaries installed and verified, but setup failed for: $failedList.")
+            Write-Output 'Re-run "<binary> setup" after resolving the errors above.'
         }
     }
 
@@ -105,7 +485,7 @@ param(
             if ($AllowNumbers -and $norm -match '^\d+$') {
                 $idx = [int]$norm
                 if ($idx -lt 1 -or $idx -gt $WebtileCatalog.Count) {
-                    throw "unknown product number: $tok"
+                    Throw-WebtileUsage "unknown product number: $tok"
                 }
                 $item = $WebtileCatalog[$idx - 1]
             }
@@ -113,7 +493,7 @@ param(
                 $item = Get-CatalogProduct $norm
                 if ($null -eq $item) {
                     $validIds = ($WebtileCatalog | ForEach-Object { $_.Id }) -join ', '
-                    throw "unknown product: $tok (valid products: $validIds, all; run with -List to inspect)"
+                    Throw-WebtileUsage "unknown product: $tok (valid products: $validIds, all; run with -List to inspect)"
                 }
             }
             if (-not $seen.ContainsKey($item.Id)) {
@@ -122,7 +502,7 @@ param(
             }
         }
         if ($selected.Count -eq 0) {
-            throw 'no products selected; specify -Products <list|all> or run with -List'
+            Throw-WebtileUsage 'no products selected; specify -Products <list|all> or run with -List'
         }
         return ,$selected
     }
@@ -367,7 +747,7 @@ param(
         return $true
     }
 
-    function Invoke-WebtileInstall {
+    function Invoke-WebtileInstall($ExitState) {
         if ($Opts.Help) {
             Show-WebtileUsage
             return
@@ -382,6 +762,17 @@ param(
         $noSetup = $Opts.NoSetup -or ($env:NO_SETUP -eq '1')
         $yesFlag = $Opts.Yes -or ($env:YES -eq '1')
 
+        $hooksOpt = $Opts.Hooks
+        if (-not [string]::IsNullOrEmpty($hooksOpt) -and $hooksOpt -notin @('on', 'off')) {
+            Throw-WebtileUsage "-Hooks must be on or off (got: $hooksOpt)"
+        }
+        if (-not [string]::IsNullOrEmpty($Opts.UpdateCheck) -and $Opts.UpdateCheck -notin @('on', 'off')) {
+            Throw-WebtileUsage "-UpdateCheck must be on or off (got: $($Opts.UpdateCheck))"
+        }
+        if ((-not [string]::IsNullOrEmpty($Opts.Products) -or $Opts.All) -and -not [string]::IsNullOrEmpty($Opts.Uninstall)) {
+            Throw-WebtileUsage '-Products and -Uninstall cannot be used together'
+        }
+
         $installDir = $Opts.Dir
         if ([string]::IsNullOrEmpty($installDir)) { $installDir = $Opts.InstallDir }
         if ([string]::IsNullOrEmpty($installDir)) { $installDir = $env:INSTALL_DIR }
@@ -392,7 +783,7 @@ param(
 
         if (-not [string]::IsNullOrEmpty($Opts.Uninstall)) {
             if (Test-WebtileElevated -and -not $allowRoot) {
-                throw 'refusing to run as Administrator; pass -AllowRoot / set ALLOW_ROOT=1'
+                Throw-WebtileUsage 'refusing to run as Administrator; pass -AllowRoot / set ALLOW_ROOT=1'
             }
             $toRemove = Resolve-SelectedProducts $Opts.Uninstall $false
             if ($Opts.DryRun) {
@@ -403,7 +794,7 @@ param(
                 return
             }
             if (-not $yesFlag) {
-                if (-not (Test-WebtileInteractive)) { throw 'uninstall requires -Yes in non-interactive runs' }
+                if (-not (Test-WebtileInteractive)) { Throw-WebtileUsage 'uninstall requires -Yes in non-interactive runs' }
                 $ans = Read-Host "Uninstall $($Opts.Uninstall) from $installDir? [y/N]"
                 if ($ans -notin @('y', 'Y', 'yes', 'YES', 'Yes')) { return }
             }
@@ -440,11 +831,9 @@ param(
                     Write-Warning "removing unmarked file $dest without executing it"
                 }
                 if (-not $noSetup -and $safeToExec) {
-                    try {
-                        & $dest setup --undo --yes | Out-Null
-                    }
-                    catch {
-                        Write-Warning "setup --undo failed for $($product.Binary): $($_.Exception.Message)"
+                    $undoRes = Invoke-WebtileProcess $dest @('setup', '--undo', '--yes') $true
+                    if ($undoRes.ExitCode -ne 0) {
+                        Write-Warning "setup --undo exited with status $($undoRes.ExitCode) for $($product.Binary)"
                     }
                 }
                 if ($safeToExec) {
@@ -517,7 +906,7 @@ param(
         $arch = Get-WebtileArch
         if (Test-WebtileElevated) {
             if (-not $allowRoot) {
-                throw 'refusing to run as Administrator; run it from your own account, or pass -AllowRoot / set ALLOW_ROOT=1'
+                Throw-WebtileUsage 'refusing to run as Administrator; run it from your own account, or pass -AllowRoot / set ALLOW_ROOT=1'
             }
             Write-Warning 'running as Administrator because ALLOW_ROOT is set; the agents of this account will be configured'
         }
@@ -532,85 +921,114 @@ param(
         New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
         $installedPaths = @()
+        $installStatus = @{}
+        $setupSummaries = @{}
+        $installFailed = $false
+        $installFailReason = ''
+
         $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ('webtile-install-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $tmpRoot | Out-Null
         try {
             foreach ($product in $selected) {
-                $ver = Get-ProductVersion $product $globalVersion
-                $exeName = "$($product.Binary).exe"
-                $asset = "$($product.Binary)_${ver}_windows_${releaseArch}.zip"
-                $upperId = $product.Id.ToUpperInvariant().Replace('-', '_')
-                $perProdBase = [Environment]::GetEnvironmentVariable("BASE_URL_$upperId")
+                if ($installFailed) {
+                    $installStatus[$product.Id] = 'not run'
+                    continue
+                }
+                try {
+                    $ver = Get-ProductVersion $product $globalVersion
+                    $exeName = "$($product.Binary).exe"
+                    $asset = "$($product.Binary)_${ver}_windows_${releaseArch}.zip"
+                    $upperId = $product.Id.ToUpperInvariant().Replace('-', '_')
+                    $perProdBase = [Environment]::GetEnvironmentVariable("BASE_URL_$upperId")
 
-                $prodTmp = Join-Path $tmpRoot $product.Id
-                New-Item -ItemType Directory -Path $prodTmp | Out-Null
-                $sums = Join-Path $prodTmp 'checksums.txt'
-                $archive = Join-Path $prodTmp $asset
+                    $prodTmp = Join-Path $tmpRoot $product.Id
+                    New-Item -ItemType Directory -Path $prodTmp | Out-Null
+                    $sums = Join-Path $prodTmp 'checksums.txt'
+                    $archive = Join-Path $prodTmp $asset
 
-                $httpsOnly = [string]::IsNullOrEmpty($perProdBase) -and [string]::IsNullOrEmpty($globalBaseUrl)
-                $prodBase = ''
-                if (-not [string]::IsNullOrEmpty($perProdBase)) {
-                    $prodBase = $perProdBase.TrimEnd('/')
-                    Get-WebtileFile "$prodBase/checksums.txt" $sums $false
-                }
-                elseif (-not [string]::IsNullOrEmpty($globalBaseUrl)) {
-                    $rootBase = $globalBaseUrl.TrimEnd('/')
-                    try {
-                        Get-WebtileFile "$rootBase/$($product.Id)/checksums.txt" $sums $false
-                        $prodBase = "$rootBase/$($product.Id)"
+                    $httpsOnly = [string]::IsNullOrEmpty($perProdBase) -and [string]::IsNullOrEmpty($globalBaseUrl)
+                    $prodBase = ''
+                    if (-not [string]::IsNullOrEmpty($perProdBase)) {
+                        $prodBase = $perProdBase.TrimEnd('/')
+                        Get-WebtileFile "$prodBase/checksums.txt" $sums $false
                     }
-                    catch {
-                        Get-WebtileFile "$rootBase/checksums.txt" $sums $false
-                        $prodBase = $rootBase
+                    elseif (-not [string]::IsNullOrEmpty($globalBaseUrl)) {
+                        $rootBase = $globalBaseUrl.TrimEnd('/')
+                        try {
+                            Get-WebtileFile "$rootBase/$($product.Id)/checksums.txt" $sums $false
+                            $prodBase = "$rootBase/$($product.Id)"
+                        }
+                        catch {
+                            Get-WebtileFile "$rootBase/checksums.txt" $sums $false
+                            $prodBase = $rootBase
+                        }
                     }
-                }
-                else {
-                    $prodBase = "https://github.com/$($product.Repo)/releases/download/v$ver"
-                    Get-WebtileFile "$prodBase/checksums.txt" $sums $true
-                }
+                    else {
+                        $prodBase = "https://github.com/$($product.Repo)/releases/download/v$ver"
+                        Get-WebtileFile "$prodBase/checksums.txt" $sums $true
+                    }
 
-                Get-WebtileFile "$prodBase/$asset" $archive $httpsOnly
-                $expected = Get-ExpectedSha256 $sums $asset
-                $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-                if ($actual -ne $expected) { throw "SHA-256 mismatch for ${asset}: expected $expected, got $actual" }
+                    Get-WebtileFile "$prodBase/$asset" $archive $httpsOnly
+                    $expected = Get-ExpectedSha256 $sums $asset
+                    $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($actual -ne $expected) { throw "SHA-256 mismatch for ${asset}: expected $expected, got $actual" }
 
-                $extract = Join-Path $prodTmp 'extract'
-                Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
-                $binary = Join-Path $extract $exeName
-                if ((Test-IsReparsePoint $binary) -or -not (Test-Path -LiteralPath $binary -PathType Leaf)) {
-                    throw "archive $asset does not contain regular $exeName"
-                }
+                    $extract = Join-Path $prodTmp 'extract'
+                    Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+                    $binary = Join-Path $extract $exeName
+                    if ((Test-IsReparsePoint $binary) -or -not (Test-Path -LiteralPath $binary -PathType Leaf)) {
+                        throw "archive $asset does not contain regular $exeName"
+                    }
 
-                $dest = Join-Path $installDir $exeName
-                if (Test-Path -LiteralPath $dest -PathType Container) {
-                    throw "$dest is a folder; remove it or set INSTALL_DIR"
-                }
-                if (Test-IsPackageManagerPath $dest) {
-                    if (-not $forceOverwrite) {
-                        throw "$dest is in a package-manager path; upgrade with your package manager or pass -Force"
+                    $dest = Join-Path $installDir $exeName
+                    if (Test-Path -LiteralPath $dest -PathType Container) {
+                        throw "$dest is a folder; remove it or set INSTALL_DIR"
                     }
-                    Write-Warning "overwriting package-managed path $dest"
-                }
-                if (Test-IsReparsePoint $dest) {
-                    if (-not $forceOverwrite) {
-                        throw "$dest is a symlink/reparse point not owned by webtile-install; remove it or pass -Force"
+                    if (Test-IsPackageManagerPath $dest) {
+                        if (-not $forceOverwrite) {
+                            throw "$dest is in a package-manager path; upgrade with your package manager or pass -Force"
+                        }
+                        Write-Warning "overwriting package-managed path $dest"
                     }
-                    Write-Warning "replacing reparse point $dest"
-                    Remove-Item -LiteralPath $dest -Force
-                }
-                elseif ((Test-Path -LiteralPath $dest -PathType Leaf) -and (-not (Test-HasWebtileMarker $dest $product.Repo))) {
-                    if (-not $forceOverwrite) {
-                        throw "$dest already exists and does not appear to be $($product.Binary); remove it or pass -Force"
+                    if (Test-IsReparsePoint $dest) {
+                        if (-not $forceOverwrite) {
+                            throw "$dest is a symlink/reparse point not owned by webtile-install; remove it or pass -Force"
+                        }
+                        Write-Warning "replacing reparse point $dest"
+                        Remove-Item -LiteralPath $dest -Force
                     }
-                    Write-Warning "overwriting existing file $dest"
+                    elseif ((Test-Path -LiteralPath $dest -PathType Leaf) -and (-not (Test-HasWebtileMarker $dest $product.Repo))) {
+                        if (-not $forceOverwrite) {
+                            throw "$dest already exists and does not appear to be $($product.Binary); remove it or pass -Force"
+                        }
+                        Write-Warning "overwriting existing file $dest"
+                    }
+                    # A daemon left running keeps serving the old build (and newer clients may refuse it), so stop
+                    # it while its path still matches; the next use starts the new version.
+                    if (Test-Path -LiteralPath $dest -PathType Leaf) {
+                        Stop-WebtileDaemon $dest
+                    }
+                    Install-WebtileBinary $binary $dest $exeName
+                    Write-Output "installed $($product.Binary) $ver to $dest"
+                    $installStatus[$product.Id] = 'installed'
+                    $installedPaths += [pscustomobject]@{ Id = $product.Id; Binary = $product.Binary; Path = $dest }
                 }
-                Install-WebtileBinary $binary $dest $exeName
-                Write-Output "installed $($product.Binary) $ver to $dest"
-                $installedPaths += [pscustomobject]@{ Binary = $product.Binary; Path = $dest }
+                catch {
+                    $installFailed = $true
+                    $installFailReason = Remove-WebtileAnsi $_.Exception.Message
+                    $installStatus[$product.Id] = 'failed'
+                    [Console]::Error.WriteLine('webtile-install: ' + $installFailReason)
+                }
             }
         }
         finally {
             Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        if ($installFailed) {
+            Write-WebtileSummaryTable $selected $installStatus $setupSummaries 1 $installFailReason @()
+            $ExitState.Code = 1
+            return
         }
 
         if (-not $Opts.NoModifyPath) {
@@ -623,17 +1041,20 @@ param(
             Write-Output "note: -NoModifyPath set; user PATH was not changed ($installDir)"
         }
 
-        $overallStatus = 0
+        $failedSetupProds = @()
         if ($noSetup) {
             foreach ($entry in $installedPaths) {
                 Write-Output "setup skipped; run: $($entry.Binary) setup"
+                $setupSummaries[$entry.Id] = [pscustomobject]@{
+                    ProductId    = $entry.Id
+                    SetupStatus  = 'skipped'
+                    HarnessOrder = @()
+                    HarnessState = @{}
+                    Failures     = @()
+                }
             }
         }
         else {
-            $hooksOpt = $Opts.Hooks
-            if (-not [string]::IsNullOrEmpty($hooksOpt) -and $hooksOpt -notin @('on', 'off')) {
-                throw "-Hooks must be on or off (got: $hooksOpt)"
-            }
             $setupArgs = @('setup')
             if (-not [string]::IsNullOrEmpty($harness)) { $setupArgs += @('--harness', $harness) }
             if (-not [string]::IsNullOrEmpty($Opts.UpdateCheck)) { $setupArgs += @('--update-check=' + $Opts.UpdateCheck) }
@@ -645,11 +1066,24 @@ param(
                     if (-not [string]::IsNullOrEmpty($hooksOpt) -and (Test-WebtileSupportsHooks $entry.Path)) {
                         $previewArgs += ('--hooks=' + $hooksOpt)
                     }
-                    & $entry.Path @previewArgs
+                    Invoke-WebtileProcess $entry.Path $previewArgs $true | Out-Null
                 }
                 $applyAns = Read-Host 'Apply setup for all installed Webtile tools? [Y/n]'
                 if ($applyAns -notin @('', 'y', 'Y', 'yes', 'YES', 'Yes')) {
                     Write-Output 'setup skipped; nothing changed in agent configs'
+                    foreach ($entry in $installedPaths) {
+                        $setupSummaries[$entry.Id] = [pscustomobject]@{
+                            ProductId    = $entry.Id
+                            SetupStatus  = 'skipped'
+                            HarnessOrder = @()
+                            HarnessState = @{}
+                            Failures     = @()
+                        }
+                    }
+                    if (-not $onSessionPath) {
+                        $env:Path = $env:Path + ';' + $installDir
+                    }
+                    Write-WebtileSummaryTable $selected $installStatus $setupSummaries 0 '' @()
                     return
                 }
                 if ([string]::IsNullOrEmpty($hooksOpt)) {
@@ -690,10 +1124,10 @@ param(
                 if (-not [string]::IsNullOrEmpty($hooksOpt) -and (Test-WebtileSupportsHooks $entry.Path)) {
                     $callArgs += ('--hooks=' + $hooksOpt)
                 }
-                & $entry.Path @callArgs
-                $setupStatus = $LASTEXITCODE
-                if ($setupStatus -ne 0 -and $overallStatus -eq 0) {
-                    $overallStatus = $setupStatus
+                $procRes = Invoke-WebtileProcess $entry.Path $callArgs $true
+                $setupSummaries[$entry.Id] = ConvertTo-WebtileSetupSummary $entry.Id $procRes.ExitCode $procRes.Stdout $procRes.Stderr
+                if ($procRes.ExitCode -ne 0) {
+                    $failedSetupProds += $entry.Id
                 }
             }
         }
@@ -701,12 +1135,33 @@ param(
         if (-not $onSessionPath) {
             $env:Path = $env:Path + ';' + $installDir
         }
-        if ($overallStatus -ne 0) {
-            throw "setup exited with status $overallStatus"
+        if ($failedSetupProds.Count -gt 0) {
+            Write-WebtileSummaryTable $selected $installStatus $setupSummaries 3 '' $failedSetupProds
+            $ExitState.Code = 3
+            return
         }
+        Write-WebtileSummaryTable $selected $installStatus $setupSummaries 0 '' @()
     }
 
-    Invoke-WebtileInstall
+    $exitState = @{ Code = 0 }
+    try {
+        Invoke-WebtileInstall $exitState
+    }
+    catch [System.ArgumentException] {
+        [Console]::Error.WriteLine('webtile-install: ' + (Remove-WebtileAnsi $_.Exception.Message))
+        $exitState.Code = 2
+    }
+    catch {
+        [Console]::Error.WriteLine('webtile-install: ' + (Remove-WebtileAnsi $_.Exception.Message))
+        $exitState.Code = 1
+    }
+
+    $global:LASTEXITCODE = $exitState.Code
+    if ($exitState.Code -ne 0) {
+        if (-not [string]::IsNullOrEmpty($Opts.ScriptPath) -or -not (Test-WebtileInteractive)) {
+            exit $exitState.Code
+        }
+    }
 } @{
     List         = $List.IsPresent
     Products     = $Products
@@ -726,4 +1181,5 @@ param(
     Version      = $Version
     Force        = $Force.IsPresent
     Help         = $Help.IsPresent
+    ScriptPath   = $PSCommandPath
 }
