@@ -203,7 +203,7 @@ var defaultSpecs = []ServerSpec{
 	{
 		Language:    "c",
 		Name:        "clangd",
-		Extensions:  []string{".c", ".h", ".cc", ".cpp", ".cxx", ".hpp"},
+		Extensions:  []string{".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".m", ".mm"},
 		RootMarkers: []string{"compile_commands.json", "CMakeLists.txt", ".clangd", "meson.build"},
 		Settle:      SettlePush,
 		Commands: []CommandCandidate{
@@ -271,6 +271,10 @@ func LanguageIDForFile(path string) string {
 		return "c"
 	case ".cc", ".cpp", ".cxx", ".hpp":
 		return "cpp"
+	case ".m":
+		return "objective-c"
+	case ".mm":
+		return "objective-cpp"
 	default:
 		if lang, ok := LanguageForFile(path); ok {
 			return lang

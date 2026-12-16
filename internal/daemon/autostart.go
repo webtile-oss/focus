@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/webtile-oss/focus/internal/brand"
@@ -80,6 +81,11 @@ type Endpoint struct {
 // spawns the daemon while peers wait for it to become healthy.
 func EnsureRunning(ctx context.Context, opts EnsureOptions) (Endpoint, error) {
 	opts = opts.withDefaults()
+	if opts.SocketPath != "" {
+		if err := CheckSocketPath(opts.SocketPath); err != nil {
+			return Endpoint{}, fmt.Errorf("daemon: %w", err)
+		}
+	}
 	loopback, err := IsLoopback(opts.ListenAddr)
 	if err != nil {
 		return Endpoint{}, err
@@ -346,10 +352,61 @@ func startDetached(ctx context.Context, exe string, args []string, env []string,
 func daemonCommand(exe string, args, env []string, dir string) *exec.Cmd {
 	cmd := exec.Command(exe, args...) //nolint:gosec,noctx // G204: exe/args are constructed by EnsureRunning; detached daemon intentionally outlives caller ctx.
 	cmd.Dir = dir
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
+	cacheTmp := ""
+	if dir, err := cacheFile("tmp"); err == nil {
+		if ensureErr := ensurePrivateDir(dir); ensureErr == nil {
+			cacheTmp = dir
+		}
+	}
+	if merged := daemonSpawnEnv(os.Environ(), env, cacheTmp); merged != nil {
+		cmd.Env = merged
 	}
 	return cmd
+}
+
+// daemonSpawnEnv builds the environment for an auto-started daemon. When invoked inside a sandboxed
+// Pi bwrap session (PI_DISK_TMP_ACTIVE=1 or PI_SESSION_TMP_ROOT set), it scrubs Pi's ephemeral
+// per-session temp variables and redirects TMPDIR/GOTMPDIR to cacheTmp so the shared daemon and its
+// language servers never write into or get trapped inside a dying session temp mount.
+func daemonSpawnEnv(base, extra []string, cacheTmp string) []string {
+	piSandboxed := false
+	for _, entry := range base {
+		k, v, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if (k == "PI_DISK_TMP_ACTIVE" && strings.TrimSpace(v) == "1") ||
+			(k == "PI_SESSION_TMP_ROOT" && strings.TrimSpace(v) != "") {
+			piSandboxed = true
+			break
+		}
+	}
+	if !piSandboxed {
+		if len(extra) == 0 {
+			return nil
+		}
+		return append(append([]string(nil), base...), extra...)
+	}
+	out := make([]string, 0, len(base)+len(extra)+2)
+	for _, entry := range base {
+		k, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "PI_DISK_TMP_ACTIVE", "PI_SESSION_TMP_ROOT", "PI_TEMP_BASE", "PI_SUBAGENTS_TEMP_ROOT":
+			continue
+		case "TMPDIR", "GOTMPDIR":
+			if cacheTmp != "" {
+				continue
+			}
+		}
+		out = append(out, entry)
+	}
+	if cacheTmp != "" {
+		out = append(out, "TMPDIR="+cacheTmp, "GOTMPDIR="+cacheTmp)
+	}
+	return append(out, extra...)
 }
 
 func daemonWorkDir() string {

@@ -39,6 +39,8 @@ func TestDefaultRegistryAndLanguageMapping(t *testing.T) {
 		"main.c":     "c",
 		"util.hpp":   "c",
 		"algo.cpp":   "c",
+		"sample.m":   "c",
+		"bridge.mm":  "c",
 	}
 	for file, want := range cases {
 		got, ok := LanguageForFile(file)
@@ -55,6 +57,12 @@ func TestDefaultRegistryAndLanguageMapping(t *testing.T) {
 	}
 	if got := LanguageIDForFile("foo.cpp"); got != "cpp" {
 		t.Errorf("LanguageIDForFile(foo.cpp) = %q, want cpp", got)
+	}
+	if got := LanguageIDForFile("sample.m"); got != "objective-c" {
+		t.Errorf("LanguageIDForFile(sample.m) = %q, want objective-c", got)
+	}
+	if got := LanguageIDForFile("bridge.mm"); got != "objective-cpp" {
+		t.Errorf("LanguageIDForFile(bridge.mm) = %q, want objective-cpp", got)
 	}
 }
 

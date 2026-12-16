@@ -172,6 +172,9 @@ func probeDaemonDirect(
 		Logger:    logger,
 	})
 	if err != nil {
+		if sock != "" && errors.Is(err, daemon.ErrDaemonUnreachable) && !s.tcp && !s.listenExplicit && s.daemonURL == "" {
+			return nil, nil, sock, err
+		}
 		return nil, nil, ep.display, err
 	}
 	return c, h, ep.display, nil

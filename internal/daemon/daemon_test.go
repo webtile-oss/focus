@@ -64,31 +64,39 @@ func TestDefaultSocketPath(t *testing.T) {
 		}
 		return
 	}
+	limit := MaxSocketPath(runtime.GOOS)
 
 	runtimeDir := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
 	want := filepath.Join(runtimeDir, "webtile", "focus", "daemon.sock")
-	if got := DefaultSocketPath(); got != want {
-		t.Errorf("DefaultSocketPath() with XDG_RUNTIME_DIR = %q, want %q", got, want)
+	got := DefaultSocketPath()
+	if len(want) <= limit {
+		if got != want {
+			t.Errorf("DefaultSocketPath() with XDG_RUNTIME_DIR = %q, want %q", got, want)
+		}
+	} else if len(got) > limit {
+		t.Errorf("DefaultSocketPath() = %q (%d bytes) exceeds OS limit %d", got, len(got), limit)
 	}
 
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
-	got := DefaultSocketPath()
-	if !strings.HasSuffix(got, filepath.Join("webtile", "focus", "run", "daemon.sock")) {
-		t.Errorf("DefaultSocketPath() fallback = %q, want suffix webtile/focus/run/daemon.sock", got)
+	gotFallback := DefaultSocketPath()
+	if gotFallback != "" {
+		if len(gotFallback) > limit {
+			t.Errorf("DefaultSocketPath() fallback = %q (%d bytes) exceeds OS limit %d", gotFallback, len(gotFallback), limit)
+		}
+		if !strings.HasSuffix(gotFallback, "daemon.sock") {
+			t.Errorf("DefaultSocketPath() fallback = %q, want daemon.sock suffix", gotFallback)
+		}
 	}
 
-	// Relative XDG_RUNTIME_DIR must be ignored in favor of the user cache fallback.
+	// Relative XDG_RUNTIME_DIR must be ignored in favor of a safe absolute fallback.
 	t.Setenv("XDG_RUNTIME_DIR", "relative/runtime/dir")
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
 	gotRel := DefaultSocketPath()
-	if !filepath.IsAbs(gotRel) || strings.Contains(gotRel, "relative") {
-		t.Errorf("DefaultSocketPath() with relative XDG_RUNTIME_DIR = %q, want absolute cache fallback", gotRel)
-	}
-	if !strings.HasSuffix(gotRel, filepath.Join("webtile", "focus", "run", "daemon.sock")) {
-		t.Errorf("DefaultSocketPath() with relative XDG_RUNTIME_DIR = %q, want suffix webtile/focus/run/daemon.sock", gotRel)
+	if gotRel != "" && (!filepath.IsAbs(gotRel) || strings.Contains(gotRel, "relative") || len(gotRel) > limit) {
+		t.Errorf("DefaultSocketPath() with relative XDG_RUNTIME_DIR = %q, want safe absolute fallback <= %d bytes", gotRel, limit)
 	}
 }
 

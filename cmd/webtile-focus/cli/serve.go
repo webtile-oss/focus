@@ -65,8 +65,14 @@ func (s *serveFlagValues) resolve(fs *flag.FlagSet, getenv func(string) string) 
 	if idleTimeout < 0 {
 		return serveSettings{}, fmt.Errorf("--%s must be >= 0, got %s", flagIdleTimeout, idleTimeout)
 	}
+	sock := flagOrEnv(explicit[flagSocket], strings.TrimSpace(s.socket), strings.TrimSpace(getenv(envSocket)), "")
+	if sock != "" {
+		if err := daemon.CheckSocketPath(sock); err != nil {
+			return serveSettings{}, fmt.Errorf("--socket: %w", err)
+		}
+	}
 	return serveSettings{
-		socket:       flagOrEnv(explicit[flagSocket], strings.TrimSpace(s.socket), strings.TrimSpace(getenv(envSocket)), ""),
+		socket:       sock,
 		listen:       flagOrEnv(explicit[flagListen], strings.TrimSpace(s.listen), strings.TrimSpace(getenv(envListen)), ""),
 		authToken:    flagOrEnv(explicit[flagAuthToken], strings.TrimSpace(s.authToken), strings.TrimSpace(getenv(envAuthToken)), ""),
 		allowedHosts: []string(s.allowedHosts),

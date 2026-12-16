@@ -215,7 +215,7 @@ func (d *daemonClientFlags) resolve(fs *flag.FlagSet, getenv func(string) string
 	allowHTTP := strings.TrimSpace(getenv(envAllowInsecureHTTP)) == "1"
 	return daemonClientSettings{
 		standalone:        d.standalone,
-		socket:            flagOrEnv(explicit[flagSocket], strings.TrimSpace(d.socket), envSock, daemon.DefaultSocketPath()),
+		socket:            flagOrEnv(explicit[flagSocket], strings.TrimSpace(d.socket), envSock, daemon.DefaultSocketPathWith(getenv)),
 		socketExplicit:    explicit[flagSocket] || envSock != "",
 		tcp:               d.tcp,
 		listen:            flagOrEnv(explicit[flagListen], strings.TrimSpace(d.listen), envLst, config.DefaultListenAddr),
@@ -234,6 +234,11 @@ func (s daemonClientSettings) validate() error {
 	}
 	if s.daemonURL != "" && s.socketExplicit {
 		return ferr.New(ferr.CodeInvalidRequest, "--daemon-url cannot be combined with --socket")
+	}
+	if s.socketExplicit && s.socket != "" && runtime.GOOS != "windows" {
+		if err := daemon.CheckSocketPath(s.socket); err != nil {
+			return fmt.Errorf("--socket: %w", err)
+		}
 	}
 	if s.daemonURL == "" && strings.EqualFold(s.listen, "off") {
 		if s.socketPath() == "" {

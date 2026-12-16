@@ -177,6 +177,9 @@ func New(opts Options) (*Server, error) {
 			opts.Logger.Warn("unix sockets are not served on Windows; serving TCP only", "socket", rawSocket)
 		}
 	case rawSocket != "":
+		if err := CheckSocketPath(rawSocket); err != nil {
+			return nil, &ConfigError{Message: "daemon: " + err.Error()}
+		}
 		unixPath = rawSocket
 	}
 	if !listenTCP && unixPath == "" {
