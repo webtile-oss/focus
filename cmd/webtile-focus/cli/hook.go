@@ -1,27 +1,23 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/webtile-oss/focus/internal/brand"
 	"github.com/webtile-oss/focus/internal/engine"
+	"github.com/webtile-oss/focus/internal/ferr"
+	"github.com/webtile-oss/focus/internal/lsp"
 )
 
 const (
-	hookMaxStdinBytes  = 1 << 20
 	hookMaxOutputLines = 20
 	agyPendingTTL      = 5 * time.Minute
 )
@@ -33,6 +29,7 @@ type hookPayload struct {
 	Workspace      string
 	ToolName       string
 	Files          []string
+	ReviewOnly     bool
 }
 
 // runHook implements "webtile-focus hook [flags]".
@@ -44,6 +41,7 @@ func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // executeHook runs the PreToolUse/PostToolUse diagnostics hook entrypoint.
 // On post-edit findings it emits additionalContext (never decision: "block").
+// Runtime, daemon, and workspace errors fail open (exit 0) so edits are never disrupted.
 func executeHook(
 	ctx context.Context,
 	args []string,
@@ -122,13 +120,17 @@ func executeHook(
 			if msg := drainAgyPending(getenv, payload.ConversationID); msg != "" {
 				if err := writeAgyPreInvocation(stdout, msg); err != nil {
 					_, _ = fmt.Fprintf(stderr, "%s: write hook output: %v\n", brand.BinaryName, err)
-					return exitFailure
 				}
 				return exitOK
 			}
 			_, _ = fmt.Fprintln(stdout, "{}")
 		}
 		return exitOK
+	}
+
+	// Review-only tool previews do not modify files; stay silent and avoid mutating baselines.
+	if payload.ReviewOnly {
+		return writeHookSilent(stdout, harnessNorm, phase)
 	}
 
 	// Without a conversationId on Antigravity PostToolUse, PreInvocation cannot correlate any staged message;
@@ -138,63 +140,85 @@ func executeHook(
 		return exitOK
 	}
 
+	// Short-circuit edits that touch only files with no supported language server (such as Markdown,
+	// JSON, TOML, or notebooks) without starting a daemon or emitting spurious unknown notices.
+	if len(payload.Files) > 0 && !hasSupportedHookFiles(payload.Files) {
+		return writeHookSilent(stdout, harnessNorm, phase)
+	}
+
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return writeHookSilent(stdout, harnessNorm, phase)
 	}
 	defer func() { _ = closeBackend() }()
 
 	if phase == "pre" {
 		_, err := backend.Diagnostics(ctx, engine.DiagnosticsRequest{
-			Workspace:       workspace,
-			Files:           payload.Files,
-			CaptureBaseline: true,
-			IncludeWarnings: *includeWarnings,
-			TimeoutMs:       *timeoutMs,
+			Workspace:            workspace,
+			Files:                payload.Files,
+			CaptureBaseline:      true,
+			SessionID:            payload.ConversationID,
+			TolerateMissingFiles: true,
+			IncludeWarnings:      *includeWarnings,
+			TimeoutMs:            *timeoutMs,
 		})
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-			return exitFailure
 		}
-		if harnessNorm == "agy" {
-			_, _ = fmt.Fprintln(stdout, `{"decision":"allow"}`)
-		} else if harnessNorm != "generic" {
-			_, _ = fmt.Fprintln(stdout, "{}")
-		}
-		return exitOK
+		return writeHookSilent(stdout, harnessNorm, phase)
 	}
 
 	res, err := backend.Diagnostics(ctx, engine.DiagnosticsRequest{
-		Workspace:       workspace,
-		Files:           payload.Files,
-		Mode:            "delta",
-		IncludeWarnings: *includeWarnings,
-		TimeoutMs:       *timeoutMs,
+		Workspace:            workspace,
+		Files:                payload.Files,
+		Mode:                 "delta",
+		SessionID:            payload.ConversationID,
+		TolerateMissingFiles: true,
+		IncludeWarnings:      *includeWarnings,
+		TimeoutMs:            *timeoutMs,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		if ferrCode, ok := ferr.CodeOf(err); ok && ferrCode == ferr.CodeWorkspaceUntrusted {
+			advisory := formatHookUntrustedAdvisory(workspace)
+			if harnessNorm == "agy" {
+				if stageErr := stageAgyNotice(getenv, payload.ConversationID, advisory); stageErr != nil {
+					logger.Debug("failed to stage agy trust advisory", "err", stageErr)
+				}
+				_, _ = fmt.Fprintln(stdout, "{}")
+				return exitOK
+			}
+			if writeErr := writeHookContext(stdout, harnessNorm, advisory); writeErr != nil {
+				_, _ = fmt.Fprintf(stderr, "%s: write hook output: %v\n", brand.BinaryName, writeErr)
+			}
+			return exitOK
+		}
+		return writeHookSilent(stdout, harnessNorm, phase)
 	}
 	if res == nil {
 		_, _ = fmt.Fprintf(stderr, "%s: empty diagnostics result\n", brand.BinaryName)
-		return exitFailure
+		return writeHookSilent(stdout, harnessNorm, phase)
 	}
 
 	if harnessNorm == "agy" {
 		// Antigravity PostToolUse supports only {} or overwriteResult (which replaces tool output).
 		// Stage non-clean delta diagnostics for the upcoming PreInvocation hook to inject via injectSteps
-		// without clobbering edit_file/write_file tool results.
-		switch res.Status {
-		case engine.StatusClean:
-		case engine.StatusFound:
-			msg := formatHookDiagnostics(res, hookMaxOutputLines)
-			if err := stageAgyPending(getenv, payload.ConversationID, msg); err != nil {
+		// without clobbering edit_file/write_file tool results, and clear stale entries on clean fixes.
+		switch {
+		case res.Status == engine.StatusClean:
+			if err := stageAgyClean(getenv, payload.ConversationID, res.Workspace, workspace, payload.Files); err != nil {
+				logger.Debug("failed to clear agy pending diagnostics", "err", err)
+			}
+		case res.Status == engine.StatusFound:
+			if err := stageAgyDiagnostics(getenv, payload.ConversationID, workspace, payload.Files, res); err != nil {
 				logger.Debug("failed to stage agy pending diagnostics", "err", err)
 			}
+		case isNoSupportedFilesResult(res):
+			// Non-code or unmodified edits are silent; do not stage spurious unknown notices.
 		default:
 			msg := formatHookUnknown(res)
-			if err := stageAgyPending(getenv, payload.ConversationID, msg); err != nil {
+			if err := stageAgyNotice(getenv, payload.ConversationID, msg); err != nil {
 				logger.Debug("failed to stage agy pending diagnostics", "err", err)
 			}
 		}
@@ -202,170 +226,68 @@ func executeHook(
 		return exitOK
 	}
 
-	switch res.Status {
-	case engine.StatusClean:
+	switch {
+	case res.Status == engine.StatusClean:
 		return exitOK
-	case engine.StatusFound:
+	case res.Status == engine.StatusFound:
 		msg := formatHookDiagnostics(res, hookMaxOutputLines)
 		if err := writeHookContext(stdout, harnessNorm, msg); err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: write hook output: %v\n", brand.BinaryName, err)
-			return exitFailure
 		}
+		return exitOK
+	case isNoSupportedFilesResult(res):
 		return exitOK
 	default:
 		msg := formatHookUnknown(res)
 		if err := writeHookContext(stdout, harnessNorm, msg); err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: write hook output: %v\n", brand.BinaryName, err)
-			return exitFailure
 		}
 		return exitOK
 	}
 }
 
-// readHookPayload reads and parses an optional hook JSON document from r without failing on empty
-// input or blocking on an interactive terminal.
-func readHookPayload(r io.Reader) (hookPayload, error) {
-	if r == nil {
-		return hookPayload{}, nil
-	}
-	if f, ok := r.(*os.File); ok {
-		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-			return hookPayload{}, nil
+func writeHookSilent(stdout io.Writer, harness, phase string) int {
+	if phase == "pre" {
+		if harness == "agy" {
+			_, _ = fmt.Fprintln(stdout, `{"decision":"allow"}`)
+		} else if harness != "generic" {
+			_, _ = fmt.Fprintln(stdout, "{}")
 		}
+		return exitOK
 	}
-	raw, err := io.ReadAll(io.LimitReader(r, hookMaxStdinBytes))
-	if err != nil {
-		return hookPayload{}, err
+	if harness == "agy" {
+		_, _ = fmt.Fprintln(stdout, "{}")
 	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return hookPayload{}, nil
-	}
-	var root map[string]any
-	if err := json.Unmarshal(trimmed, &root); err != nil {
-		return hookPayload{}, err
-	}
-	return extractHookPayload(root), nil
+	return exitOK
 }
 
-func extractHookPayload(root map[string]any) hookPayload {
-	var p hookPayload
-	for _, k := range []string{"hook_event_name", "hookEventName", "event", "phase", "hook"} {
-		if v := stringField(root, k); v != "" {
-			if norm := normalizeHookPhase(v); norm != "" {
-				p.Phase = norm
-				break
-			}
+func hasSupportedHookFiles(files []string) bool {
+	for _, f := range files {
+		if _, ok := lsp.LanguageForFile(f); ok {
+			return true
 		}
 	}
-	for _, k := range []string{"conversationId", "conversation_id", "session_id", "sessionId", "sessionID"} {
-		if v := stringField(root, k); v != "" {
-			p.ConversationID = v
-			break
-		}
-	}
-	for _, k := range []string{"workspace", "cwd", "working_directory", "workingDirectory", "directory", "project_dir", "projectDir"} {
-		if v := stringField(root, k); v != "" {
-			p.Workspace = v
-			break
-		}
-	}
-	if p.Workspace == "" {
-		if wsPaths, ok := root["workspacePaths"].([]any); ok {
-			for _, item := range wsPaths {
-				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
-					p.Workspace = strings.TrimSpace(s)
-					break
-				}
-			}
-		}
-	}
-	for _, k := range []string{"tool_name", "toolName", "tool"} {
-		if v := stringField(root, k); v != "" {
-			p.ToolName = v
-			break
-		}
-	}
-
-	seen := make(map[string]struct{})
-	addFile := func(path string) {
-		path = strings.TrimSpace(path)
-		if path == "" {
-			return
-		}
-		if _, dup := seen[path]; dup {
-			return
-		}
-		seen[path] = struct{}{}
-		p.Files = append(p.Files, path)
-	}
-
-	collectFilesFromMap(root, addFile)
-	if tc, ok := root["toolCall"].(map[string]any); ok {
-		if p.ToolName == "" {
-			p.ToolName = stringField(tc, "name")
-		}
-		if args, ok := tc["args"].(map[string]any); ok {
-			collectFilesFromMap(args, addFile)
-		}
-	}
-	for _, k := range []string{"tool_input", "toolInput", "input", "args", "arguments"} {
-		val, ok := root[k]
-		if !ok || val == nil {
-			continue
-		}
-		switch typed := val.(type) {
-		case map[string]any:
-			collectFilesFromMap(typed, addFile)
-		case string:
-			var nested map[string]any
-			if err := json.Unmarshal([]byte(typed), &nested); err == nil {
-				collectFilesFromMap(nested, addFile)
-			}
-		}
-	}
-	return p
+	return false
 }
 
-func collectFilesFromMap(m map[string]any, add func(string)) {
-	for _, k := range []string{"file_path", "filePath", "FilePath", "path", "Path", "file", "target_file", "targetFile", "TargetFile", "AbsolutePath", "filename"} {
-		if v := stringField(m, k); v != "" {
-			add(v)
+func isNoSupportedFilesResult(res *engine.DiagnosticsResult) bool {
+	if res == nil || res.Status != engine.StatusUnknown || len(res.Servers) == 0 {
+		return false
+	}
+	for _, srv := range res.Servers {
+		if srv.Reason != engine.ReasonNoSupportedFiles && srv.Reason != engine.ReasonNoModifiedFiles {
+			return false
 		}
 	}
-	if rawFiles, ok := m["files"]; ok {
-		switch typed := rawFiles.(type) {
-		case string:
-			add(typed)
-		case []any:
-			for _, item := range typed {
-				if s, ok := item.(string); ok {
-					add(s)
-				}
-			}
-		}
-	}
-	if rawEdits, ok := m["edits"]; ok {
-		if edits, ok := rawEdits.([]any); ok {
-			for _, item := range edits {
-				if em, ok := item.(map[string]any); ok {
-					collectFilesFromMap(em, add)
-				}
-			}
-		}
-	}
+	return true
 }
 
-func stringField(m map[string]any, key string) string {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return ""
+func formatHookUntrustedAdvisory(workspace string) string {
+	ws := strings.TrimSpace(workspace)
+	if ws != "" {
+		return fmt.Sprintf("%s: workspace needs trust before running project-local language servers (run %q)", brand.BinaryName, brand.BinaryName+" trust "+ws)
 	}
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(s)
+	return fmt.Sprintf("%s: workspace needs trust before running project-local language servers (run %q)", brand.BinaryName, brand.BinaryName+" trust <workspace>")
 }
 
 func normalizeHookPhase(raw string) string {
@@ -471,117 +393,6 @@ type hookAdditionalContextEnvelope struct {
 	AdditionalContext string `json:"additionalContext"`
 }
 
-// agyPreInvocationEnvelope matches Antigravity PreInvocation hook stdout.
-type agyPreInvocationEnvelope struct {
-	InjectSteps []agyInjectStep `json:"injectSteps"`
-}
-
-type agyInjectStep struct {
-	SystemMessage agySystemMessage `json:"systemMessage"`
-}
-
-type agySystemMessage struct {
-	SystemMessage string `json:"systemMessage"`
-}
-
-func writeAgyPreInvocation(w io.Writer, text string) error {
-	return writeCompactJSON(w, agyPreInvocationEnvelope{
-		InjectSteps: []agyInjectStep{{
-			SystemMessage: agySystemMessage{SystemMessage: text},
-		}},
-	})
-}
-
-func agyPendingPath(getenv func(string) string, conversationID string) (string, bool) {
-	id := strings.TrimSpace(conversationID)
-	if id == "" {
-		return "", false
-	}
-	base := ""
-	if getenv != nil {
-		base = strings.TrimSpace(getenv("XDG_RUNTIME_DIR"))
-		if base == "" {
-			base = strings.TrimSpace(getenv("XDG_CACHE_HOME"))
-		}
-	}
-	if base == "" {
-		if dir, err := os.UserCacheDir(); err == nil {
-			base = dir
-		}
-	}
-	if base == "" {
-		return "", false
-	}
-	sum := sha256.Sum256([]byte(id))
-	name := hex.EncodeToString(sum[:16]) + ".txt"
-	return filepath.Join(base, "webtile", "focus", "agy-pending", name), true
-}
-
-func stageAgyPending(getenv func(string) string, conversationID, msg string) error {
-	msg = strings.TrimSpace(msg)
-	if msg == "" {
-		return nil
-	}
-	path, ok := agyPendingPath(getenv, conversationID)
-	if !ok {
-		return nil
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	combined := msg
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) <= agyPendingTTL {
-		if prevBytes, err := os.ReadFile(path); err == nil { //nolint:gosec // G304: path is a hashed filename under user runtime/cache dir.
-			prev := strings.TrimSpace(string(prevBytes))
-			if prev != "" && !strings.Contains(prev, msg) {
-				combined = capPendingLines(prev+"\n"+msg, hookMaxOutputLines)
-			}
-		}
-	}
-	tmp, err := os.CreateTemp(dir, ".pending-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if _, err := tmp.WriteString(combined); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
-}
-
-func drainAgyPending(getenv func(string) string, conversationID string) string {
-	path, ok := agyPendingPath(getenv, conversationID)
-	if !ok {
-		return ""
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	data, readErr := os.ReadFile(path) //nolint:gosec // G304: path is a hashed filename under user runtime/cache dir.
-	_ = os.Remove(path)
-	if readErr != nil || time.Since(info.ModTime()) > agyPendingTTL {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
-}
-
 func capPendingLines(text string, maxLines int) string {
 	lines := strings.Split(text, "\n")
 	if len(lines) <= maxLines || maxLines < 2 {
@@ -600,7 +411,6 @@ func writeHookContext(w io.Writer, harness, text string) error {
 			AdditionalContext: text,
 		})
 	default:
-		// claude and codex
 		return writeCompactJSON(w, hookSpecificOutputEnvelope{
 			HookSpecificOutput: hookSpecificOutputBody{
 				HookEventName:     "PostToolUse",

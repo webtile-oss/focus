@@ -50,8 +50,8 @@ const (
 // fieldNamePattern matches safe JSON field names that may be echoed in INVALID_REQUEST errors.
 var fieldNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-// maxBodyBytes caps the JSON or MCP POST request body size (1 MiB). Variable for tests.
-var maxBodyBytes int64 = 1 << 20
+// maxBodyBytes caps the JSON or MCP POST request body size (4 MiB). Variable for tests.
+var maxBodyBytes int64 = 4 << 20
 
 // bodyReadTimeout bounds reading an accepted request body before handing it to the backend. Variable for tests.
 var bodyReadTimeout = 30 * time.Second
