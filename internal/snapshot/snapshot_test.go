@@ -539,3 +539,96 @@ func BenchmarkCapture(b *testing.B) {
 		}
 	}
 }
+
+func countFilesUnder(t *testing.T, root string) int {
+	t.Helper()
+	n := 0
+	err := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+	return n
+}
+
+func TestGitSnapshotWritesNoObjectsIntoTheRepository(t *testing.T) {
+	gitBin, dir := initTestRepo(t)
+	ctx := t.Context()
+	objects := filepath.Join(dir, ".git", "objects")
+	before := countFilesUnder(t, objects)
+
+	for i := range 3 {
+		writeFile(t, filepath.Join(dir, "main.go"), fmt.Sprintf("package main\n\nfunc main() { println(%d) }\n", i))
+		writeFile(t, filepath.Join(dir, "fresh.go"), fmt.Sprintf("package main\n// untracked %d\n", i))
+		snap, err := CaptureWithOptions(ctx, dir, []string{"main.go"}, CaptureOptions{Trusted: true})
+		if err != nil {
+			t.Fatalf("Capture %d: %v", i, err)
+		}
+		if !snap.IsGit {
+			t.Fatalf("Capture %d: expected a git-mode snapshot", i)
+		}
+	}
+
+	if after := countFilesUnder(t, objects); after != before {
+		t.Fatalf(".git/objects holds %d files after three captures, want the original %d (a capture must not write objects into the repository)", after, before)
+	}
+	if out := runTestGit(t, gitBin, dir, "fsck", "--lost-found", "--no-reflogs"); strings.Contains(out, "dangling") {
+		t.Fatalf("git fsck reports unreachable objects created by the captures:\n%s", out)
+	}
+}
+
+func TestGitSnapshotDiffSeesEditsMadeAfterTheCaptureObjectsWereDeleted(t *testing.T) {
+	_, dir := initTestRepo(t)
+	ctx := t.Context()
+	trusted := CaptureOptions{Trusted: true}
+
+	writeFile(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() { println(1) }\n")
+	before, err := CaptureWithOptions(ctx, dir, nil, trusted)
+	if err != nil {
+		t.Fatalf("Capture before: %v", err)
+	}
+	writeFile(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() { println(2) }\n")
+	writeFile(t, filepath.Join(dir, "pkg", "extra.go"), "package pkg\n")
+	if err := os.Remove(filepath.Join(dir, "pkg", "util.go")); err != nil {
+		t.Fatalf("remove util.go: %v", err)
+	}
+	after, err := CaptureWithOptions(ctx, dir, nil, trusted)
+	if err != nil {
+		t.Fatalf("Capture after: %v", err)
+	}
+	changed, err := DiffChangedFiles(ctx, before, after)
+	if err != nil {
+		t.Fatalf("DiffChangedFiles: %v", err)
+	}
+	want := []string{"main.go", "pkg/extra.go", "pkg/util.go"}
+	if !reflect.DeepEqual(changed, want) {
+		t.Fatalf("changed = %v, want %v", changed, want)
+	}
+}
+
+func TestDiffChangedFilesReportsMixedModesWithASentinel(t *testing.T) {
+	_, dir := initTestRepo(t)
+	ctx := t.Context()
+
+	walked, err := CaptureWithOptions(ctx, dir, nil, CaptureOptions{Trusted: false})
+	if err != nil {
+		t.Fatalf("walk capture: %v", err)
+	}
+	viaGit, err := CaptureWithOptions(ctx, dir, nil, CaptureOptions{Trusted: true})
+	if err != nil {
+		t.Fatalf("git capture: %v", err)
+	}
+	if _, err := DiffChangedFiles(ctx, walked, viaGit); !errors.Is(err, ErrMixedModes) {
+		t.Fatalf("DiffChangedFiles(walk, git) error = %v, want ErrMixedModes", err)
+	}
+	if _, err := DiffChangedFiles(ctx, viaGit, walked); !errors.Is(err, ErrMixedModes) {
+		t.Fatalf("DiffChangedFiles(git, walk) error = %v, want ErrMixedModes", err)
+	}
+}

@@ -5,9 +5,9 @@
 // use a bounded stat and SHA-256 directory walk confined via os.Root. When a
 // workspace is explicitly marked Trusted via CaptureWithOptions and resides in
 // a Git repository with at least one commit, snapshots use a temporary private
-// index file (GIT_INDEX_FILE in os.TempDir) with scrubbed environment variables
-// and defensive git -c flags so the user's real .git/index, working tree, and
-// stash are never modified.
+// index file and a temporary private object directory (both in os.TempDir) with
+// scrubbed environment variables and defensive git -c flags so the user's real
+// .git/index, .git/objects, working tree, and stash are never modified.
 package snapshot
 
 import (
@@ -52,6 +52,10 @@ var defaultSkipDirs = map[string]struct{}{
 	"bin":          {},
 }
 
+// ErrMixedModes is returned by DiffChangedFiles when one snapshot was taken through git and the other through the
+// filesystem walk, which describe the working tree differently and cannot be compared.
+var ErrMixedModes = errors.New("snapshot: cannot diff snapshots taken in different modes")
+
 // FileState holds metadata, digest, and optional bounded text content for a
 // single file in a workspace snapshot.
 type FileState struct {
@@ -66,11 +70,13 @@ type Snapshot struct {
 	Workspace  string
 	CapturedAt time.Time
 	IsGit      bool
-	TreeHash   string
-	Files      map[string]FileState
+	// TreeHash identifies the git-mode listing of the workspace (digest of its tracked and untracked files with
+	// their blob ids); equal hashes mean an unchanged working tree.
+	TreeHash string
+	Files    map[string]FileState
 
-	repoRoot  string
-	relPrefix string
+	// gitEntries maps each workspace-relative path of a git-mode snapshot to its mode and blob id.
+	gitEntries map[string]string
 }
 
 // CaptureOptions configures workspace snapshot behavior.
@@ -120,15 +126,14 @@ func CaptureWithOptions(ctx context.Context, workspace string, files []string, o
 	}
 
 	if opts.Trusted {
-		treeHash, repoRoot, relPrefix, usedGit, err := captureGitTree(ctx, absWorkspace)
+		listing, usedGit, err := captureGitListing(ctx, absWorkspace)
 		if err != nil {
 			return nil, err
 		}
 		if usedGit {
 			snap.IsGit = true
-			snap.TreeHash = treeHash
-			snap.repoRoot = repoRoot
-			snap.relPrefix = relPrefix
+			snap.TreeHash = listing.digest
+			snap.gitEntries = listing.entries
 			if err := captureExplicitFiles(ctx, absWorkspace, files, snap.Files); err != nil {
 				return nil, err
 			}
@@ -156,10 +161,10 @@ func DiffChangedFiles(ctx context.Context, before, after *Snapshot) ([]string, e
 	}
 
 	if before.IsGit && after.IsGit {
-		return diffGitSnapshots(ctx, before, after)
+		return diffGitSnapshots(before, after)
 	}
 	if before.IsGit != after.IsGit {
-		return nil, fmt.Errorf("snapshot: cannot diff mixed snapshot modes (before isGit=%t, after isGit=%t)", before.IsGit, after.IsGit)
+		return nil, fmt.Errorf("%w (before isGit=%t, after isGit=%t)", ErrMixedModes, before.IsGit, after.IsGit)
 	}
 	return diffWalkSnapshots(before, after), nil
 }
@@ -209,141 +214,120 @@ func ReadFileMap(workspace string, relOrAbsFiles []string) map[string]string {
 	return out
 }
 
-func captureGitTree(ctx context.Context, absWorkspace string) (treeHash, repoRoot, relPrefix string, ok bool, err error) {
+// gitListing is the git-mode description of a workspace: every tracked and untracked, non-ignored file under the
+// workspace directory with its mode and blob id, plus a digest of that listing.
+type gitListing struct {
+	digest  string
+	entries map[string]string
+}
+
+// captureGitListing lists the working tree through git without changing anything in the repository. The blobs
+// that "git add" hashes for modified and untracked files go to a private object directory that is deleted again
+// (the repository's own object directory is only read, through GIT_ALTERNATE_OBJECT_DIRECTORIES), so a
+// capture never leaves unreachable objects behind in .git/objects. It reports false when git cannot describe
+// the workspace (git missing, not a repository, no commit yet), and the caller falls back to the filesystem walk.
+func captureGitListing(ctx context.Context, absWorkspace string) (listing gitListing, ok bool, err error) {
 	gitBin, lookErr := exec.LookPath("git")
 	if lookErr != nil {
-		return "", "", "", false, nil
+		return gitListing{}, false, nil
 	}
 
-	topOut, runErr := runGit(ctx, gitBin, absWorkspace, nil, "rev-parse", "--show-toplevel")
+	topOut, runErr := runGit(ctx, gitBin, absWorkspace, nil, "rev-parse", "--show-toplevel", "--git-path", "objects")
 	if runErr != nil {
 		if ctx.Err() != nil {
-			return "", "", "", false, ctx.Err()
+			return gitListing{}, false, ctx.Err()
 		}
-		return "", "", "", false, nil
+		return gitListing{}, false, nil
 	}
-	repoRoot = strings.TrimSpace(string(topOut))
-	if repoRoot == "" {
-		return "", "", "", false, nil
+	topLines := strings.Split(strings.TrimSpace(string(topOut)), "\n")
+	if len(topLines) != 2 || strings.TrimSpace(topLines[0]) == "" {
+		return gitListing{}, false, nil
+	}
+	realObjects := strings.TrimSpace(topLines[1])
+	if !filepath.IsAbs(realObjects) {
+		realObjects = filepath.Join(absWorkspace, realObjects)
+	}
+	// The alternates variable is a path list; a path that holds the list separator or a quote cannot be passed
+	// through it, so such a repository is described by the filesystem walk instead of risking writes to it.
+	if strings.ContainsAny(realObjects, string(os.PathListSeparator)+`"`) {
+		return gitListing{}, false, nil
 	}
 
 	// Ensure HEAD exists (unborn repositories fall back to stat + SHA-256 walk).
 	if _, headErr := runGit(ctx, gitBin, absWorkspace, nil, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
 		if ctx.Err() != nil {
-			return "", "", "", false, ctx.Err()
+			return gitListing{}, false, ctx.Err()
 		}
-		return "", "", "", false, nil
+		return gitListing{}, false, nil
 	}
-
-	relPrefix = computeRelPrefix(repoRoot, absWorkspace)
 
 	tmpDir, mkErr := os.MkdirTemp("", "webtile-focus-idx-*")
 	if mkErr != nil {
-		return "", "", "", false, fmt.Errorf("snapshot: create temp index dir: %w", mkErr)
+		return gitListing{}, false, fmt.Errorf("snapshot: create temp index dir: %w", mkErr)
 	}
-	tmpIndex := filepath.Join(tmpDir, "index")
 	defer func() {
-		_ = os.Remove(tmpIndex)
-		_ = os.Remove(tmpIndex + ".lock")
-		_ = os.Remove(tmpDir)
+		_ = os.RemoveAll(tmpDir) // tmpDir holds only the private index and objects created above
 	}()
-
-	extraEnv := []string{"GIT_INDEX_FILE=" + tmpIndex}
-
-	if _, err := runGit(ctx, gitBin, absWorkspace, extraEnv, "read-tree", "HEAD"); err != nil {
-		if ctx.Err() != nil {
-			return "", "", "", false, ctx.Err()
-		}
-		return "", "", "", false, nil
+	tmpObjects := filepath.Join(tmpDir, "objects")
+	if mkErr := os.Mkdir(tmpObjects, 0o700); mkErr != nil {
+		return gitListing{}, false, fmt.Errorf("snapshot: create temp object dir: %w", mkErr)
 	}
-	if _, err := runGit(ctx, gitBin, absWorkspace, extraEnv, "add", "-A", "--", "."); err != nil {
-		if ctx.Err() != nil {
-			return "", "", "", false, ctx.Err()
-		}
-		return "", "", "", false, nil
+
+	extraEnv := []string{
+		"GIT_INDEX_FILE=" + filepath.Join(tmpDir, "index"),
+		"GIT_OBJECT_DIRECTORY=" + tmpObjects,
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + realObjects,
 	}
-	treeOut, err := runGit(ctx, gitBin, absWorkspace, extraEnv, "write-tree")
+
+	for _, step := range [][]string{
+		{"read-tree", "HEAD"},
+		{"add", "-A", "--", "."},
+	} {
+		if _, err := runGit(ctx, gitBin, absWorkspace, extraEnv, step...); err != nil {
+			if ctx.Err() != nil {
+				return gitListing{}, false, ctx.Err()
+			}
+			// For example, a repository whose object database cannot be read falls back to the walk.
+			return gitListing{}, false, nil
+		}
+	}
+	out, err := runGit(ctx, gitBin, absWorkspace, extraEnv, "ls-files", "--stage", "-z")
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", "", "", false, ctx.Err()
+			return gitListing{}, false, ctx.Err()
 		}
-		// For example, a read-only .git/objects directory falls back to walk.
-		return "", "", "", false, nil
+		return gitListing{}, false, nil
 	}
 
-	treeHash = strings.TrimSpace(string(treeOut))
-	if !isValidGitHash(treeHash) {
-		return "", "", "", false, nil
+	entries := make(map[string]string)
+	for _, raw := range bytes.Split(out, []byte{0}) {
+		meta, p, found := bytes.Cut(raw, []byte{'\t'})
+		if !found || len(p) == 0 {
+			continue
+		}
+		entries[path.Clean(filepath.ToSlash(string(p)))] = string(meta)
 	}
-	return treeHash, repoRoot, relPrefix, true, nil
+	sum := sha256.Sum256(out)
+	return gitListing{digest: hex.EncodeToString(sum[:]), entries: entries}, true, nil
 }
 
-func diffGitSnapshots(ctx context.Context, before, after *Snapshot) ([]string, error) {
+func diffGitSnapshots(before, after *Snapshot) ([]string, error) {
 	if !isValidGitHash(before.TreeHash) || !isValidGitHash(after.TreeHash) {
 		return nil, fmt.Errorf("snapshot: invalid git tree hash (%q, %q)", before.TreeHash, after.TreeHash)
 	}
 	if before.TreeHash == after.TreeHash {
 		return []string{}, nil
 	}
-
-	gitBin, err := exec.LookPath("git")
-	if err != nil {
-		return nil, fmt.Errorf("snapshot: git binary unavailable: %w", err)
-	}
-
-	dir := after.repoRoot
-	if dir == "" {
-		dir = before.repoRoot
-	}
-	if dir == "" {
-		dir = after.Workspace
-	}
-	if dir == "" {
-		dir = before.Workspace
-	}
-
-	args := []string{"diff-tree", "-r", "--name-only", "--no-commit-id", "-z", before.TreeHash, after.TreeHash}
-	prefix := after.relPrefix
-	if prefix == "" {
-		prefix = before.relPrefix
-	}
-	if prefix != "" && prefix != "." {
-		args = append(args, "--", prefix)
-	}
-
-	out, err := runGit(ctx, gitBin, dir, nil, args...)
-	if err != nil {
-		return nil, fmt.Errorf("snapshot: git diff-tree failed: %w", err)
-	}
-
-	entries := bytes.Split(out, []byte{0})
-	changed := make([]string, 0, len(entries))
-	seen := make(map[string]struct{}, len(entries))
-	stripPrefix := ""
-	if prefix != "" && prefix != "." {
-		stripPrefix = prefix + "/"
-	}
-
-	for _, raw := range entries {
-		if len(raw) == 0 {
-			continue
+	changed := make([]string, 0)
+	for p, was := range before.gitEntries {
+		if now, ok := after.gitEntries[p]; !ok || now != was {
+			changed = append(changed, p)
 		}
-		p := filepath.ToSlash(string(raw))
-		if stripPrefix != "" {
-			if !strings.HasPrefix(p, stripPrefix) {
-				continue
-			}
-			p = strings.TrimPrefix(p, stripPrefix)
+	}
+	for p := range after.gitEntries {
+		if _, ok := before.gitEntries[p]; !ok {
+			changed = append(changed, p)
 		}
-		p = path.Clean(p)
-		if p == "" || p == "." {
-			continue
-		}
-		if _, dup := seen[p]; dup {
-			continue
-		}
-		seen[p] = struct{}{}
-		changed = append(changed, p)
 	}
 	slices.Sort(changed)
 	return changed, nil
@@ -634,22 +618,6 @@ func resolveWorkspaceRel(absWorkspace, rawPath string) (string, bool) {
 		return "", false
 	}
 	return rel, true
-}
-
-func computeRelPrefix(repoRoot, absWorkspace string) string {
-	cleanRoot := filepath.Clean(repoRoot)
-	cleanWS := filepath.Clean(absWorkspace)
-	if evalRoot, err := filepath.EvalSymlinks(cleanRoot); err == nil {
-		cleanRoot = evalRoot
-	}
-	if evalWS, err := filepath.EvalSymlinks(cleanWS); err == nil {
-		cleanWS = evalWS
-	}
-	rel, err := filepath.Rel(cleanRoot, cleanWS)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return "."
-	}
-	return filepath.ToSlash(rel)
 }
 
 func normalizeKeyPath(p string) string {
