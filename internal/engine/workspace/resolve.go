@@ -195,6 +195,52 @@ func ResolveFile(workspace, file string) (absPath, relPath string, err error) {
 	return resolved, displayPathAlreadyCanon(canonWS, resolved), nil
 }
 
+// resolveMissingFile returns the canonical absolute path that file would have inside workspace when it does not
+// exist (a file about to be created, or one that was just deleted). It applies the containment rules of
+// ResolveFile to the nearest existing ancestor and reports false when file exists, escapes the workspace, or
+// cannot be resolved.
+func resolveMissingFile(workspace, file string) (string, bool) {
+	trimmed := strings.TrimSpace(file)
+	wsTrim := strings.TrimSpace(workspace)
+	if trimmed == "" || wsTrim == "" {
+		return "", false
+	}
+	canonWS, err := trust.CanonicalPath(wsTrim)
+	if err != nil {
+		return "", false
+	}
+	canonWS = filepath.Clean(canonWS)
+	candidate := filepath.Clean(trimmed)
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(canonWS, candidate)
+	}
+	if _, err := os.Lstat(candidate); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	// Canonicalize the nearest existing ancestor and re-attach the part that does not exist yet.
+	existing, missing := candidate, ""
+	for {
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return "", false
+		}
+		missing = filepath.Join(filepath.Base(existing), missing)
+		existing = parent
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+	}
+	eval, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return "", false
+	}
+	resolved := filepath.Join(diskpath.TrueCase(filepath.Clean(eval)), missing)
+	if !isWithinDir(canonWS, resolved) {
+		return "", false
+	}
+	return resolved, true
+}
+
 // nearestExistingWithinDir walks upward from candidate's parent directory until an existing
 // ancestor is found and verifies its symlink-resolved path lies within canonWS.
 func nearestExistingWithinDir(canonWS, candidate string) bool {

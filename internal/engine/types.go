@@ -49,6 +49,13 @@ type DiagnosticsRequest struct {
 	IncludeWarnings bool     `json:"includeWarnings,omitempty"`
 	TimeoutMs       int      `json:"timeoutMs,omitempty"`
 	MaxDiagnostics  int      `json:"maxDiagnostics,omitempty"`
+	// SessionID scopes the stored baseline: a baseline captured under one session id is only used by delta
+	// checks that carry the same id, so concurrent agent sessions in one workspace never replace each other's
+	// baseline. Callers without a session share the unnamed baseline of the workspace.
+	SessionID string `json:"sessionId,omitempty"`
+	// TolerateMissingFiles makes a requested file that does not exist (a file about to be created or one that was
+	// just deleted) a quiet no-op instead of a NOT_FOUND error. The files around it are still checked.
+	TolerateMissingFiles bool `json:"tolerateMissingFiles,omitempty"`
 }
 
 // DiagnosticsResult is the response envelope for diagnostics checks.
@@ -67,6 +74,23 @@ type DiagnosticsResult struct {
 	SkippedFiles int                 `json:"skippedFiles,omitempty"`
 	Servers      []ServerCheckStatus `json:"servers"`
 	DurationMs   int64               `json:"durationMs"`
+}
+
+// Reasons a diagnostics check had no source file to run on. They describe a request that has nothing to verify,
+// not a language server that failed to settle.
+const (
+	ReasonNoSupportedFiles = "no supported language files to check"
+	ReasonNoModifiedFiles  = "no modified or supported source files found in workspace"
+)
+
+// NothingToCheck reports whether the result is the unknown verdict of a check that found no source file of a
+// supported language to run on (for example an edit of a Markdown file), as opposed to a server that did not settle.
+func (r *DiagnosticsResult) NothingToCheck() bool {
+	if r == nil || r.Status != StatusUnknown || len(r.Servers) != 1 {
+		return false
+	}
+	srv := r.Servers[0]
+	return srv.Language == "" && srv.Server == "" && (srv.Reason == ReasonNoSupportedFiles || srv.Reason == ReasonNoModifiedFiles)
 }
 
 // Normalize replaces nil wire slices with empty non-nil slices so JSON marshaling emits [] rather than null.
@@ -185,8 +209,11 @@ type SymbolsResult struct {
 	TotalCount         int         `json:"totalCount"`
 	Truncated          bool        `json:"truncated,omitempty"`
 	IndexingIncomplete bool        `json:"indexingIncomplete,omitempty"`
-	Source             string      `json:"source,omitempty"` // "lsp", "hybrid", or "bm25"
-	DurationMs         int64       `json:"durationMs"`
+	// UntrustedLanguages lists the languages of the workspace that were left out because their language server
+	// is a project-local binary and the workspace is not trusted. The symbols of the other languages are returned.
+	UntrustedLanguages []string `json:"untrustedLanguages,omitempty"`
+	Source             string   `json:"source,omitempty"` // "lsp", "hybrid", or "bm25"
+	DurationMs         int64    `json:"durationMs"`
 }
 
 // Normalize replaces nil wire slices with empty non-nil slices so JSON marshaling emits [] rather than null.

@@ -80,13 +80,6 @@ type serverEntry struct {
 	recentFiles []string
 }
 
-type workspaceBaseline struct {
-	snap        *snapshot.Snapshot
-	diagnostics []engine.Diagnostic
-	fileTexts   map[string]string
-	files       []string
-}
-
 type docSymCacheEntry struct {
 	modTime time.Time
 	size    int64
@@ -126,7 +119,8 @@ type Manager struct {
 	mu            sync.Mutex
 	closed        bool
 	servers       map[serverKey]*serverEntry
-	baselines     map[string]*workspaceBaseline
+	baselines     map[baselineKey]*workspaceBaseline
+	baselineSeq   uint64
 	docSymCache   map[string]docSymCacheEntry
 	docSymSeq     uint64
 	docSymFlights map[string]*docSymFlight
@@ -180,7 +174,7 @@ func NewManager(opts Options) (*Manager, error) {
 		clientFactory: opts.ClientFactory,
 		cancel:        cancel,
 		servers:       make(map[serverKey]*serverEntry),
-		baselines:     make(map[string]*workspaceBaseline),
+		baselines:     make(map[baselineKey]*workspaceBaseline),
 		docSymCache:   make(map[string]docSymCacheEntry),
 		docSymFlights: make(map[string]*docSymFlight),
 	}
@@ -247,8 +241,9 @@ func (m *Manager) Close() error {
 // supporting baseline capture, automatic modified-file detection via snapshot diffing,
 // line-mapped pre-existing diagnostic filtering, and strict 3-state status honesty.
 //
-// A stored workspace baseline is retained across subsequent delta checks until replaced
-// by another Diagnostics call with CaptureBaseline=true.
+// A stored baseline is kept per workspace and session (DiagnosticsRequest.SessionID) and is retained across
+// subsequent delta checks of that session. A later capture by the same session refreshes the baseline of the files
+// it covers and keeps what it recorded for the others.
 func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest) (*engine.DiagnosticsResult, error) {
 	start := time.Now()
 	if err := ctx.Err(); err != nil {
@@ -274,7 +269,8 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	baseline := m.getBaseline(ws)
+	session := strings.TrimSpace(req.SessionID)
+	baseline := m.getBaseline(ws, session)
 	mode := modeArg
 	switch {
 	case req.CaptureBaseline:
@@ -285,11 +281,19 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 		mode = "all"
 	}
 
-	targets, err := m.resolveDiagnosticTargets(reqCtx, ws, req.Files, req.CaptureBaseline, baseline, trusted)
+	targets, err := m.resolveDiagnosticTargets(reqCtx, ws, req, baseline, trusted)
 	if err != nil {
 		return nil, err
 	}
 	targetAbs, targetRel := targets.abs, targets.rel
+	// The files named in the request are the ones a baseline capture refreshes; related files only fill gaps.
+	var explicitRel map[string]struct{}
+	if len(req.Files) > 0 {
+		explicitRel = make(map[string]struct{}, len(targetRel))
+		for _, rel := range targetRel {
+			explicitRel[rel] = struct{}{}
+		}
+	}
 
 	// An edit can break files it never touched: the other files of the package and the files importing the
 	// edited ones. A baseline and the delta against it cover them as well as the edited files.
@@ -320,17 +324,18 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 				}
 				m.logger.Warn("capture workspace snapshot failed", "workspace", ws, "err", snapErr)
 			} else {
-				m.setBaseline(ws, &workspaceBaseline{
+				m.storeBaseline(ws, session, &workspaceBaseline{
 					snap:        snap,
 					diagnostics: []engine.Diagnostic{},
 					fileTexts:   map[string]string{},
 					files:       slices.Clone(targetAbs),
-				})
+					checked:     map[string]struct{}{},
+				}, explicitRel)
 			}
 		}
-		reason := "no supported language files to check"
+		reason := engine.ReasonNoSupportedFiles
 		if len(targetAbs) == 0 {
-			reason = "no modified or supported source files found in workspace"
+			reason = engine.ReasonNoModifiedFiles
 		}
 		res := &engine.DiagnosticsResult{
 			Success:     true,
@@ -481,12 +486,17 @@ func (m *Manager) Diagnostics(ctx context.Context, req engine.DiagnosticsRequest
 			}
 			m.logger.Warn("capture workspace snapshot failed", "workspace", ws, "err", snapErr)
 		}
-		m.setBaseline(ws, &workspaceBaseline{
+		checked := make(map[string]struct{}, len(targetRel))
+		for _, rel := range targetRel {
+			checked[rel] = struct{}{}
+		}
+		m.storeBaseline(ws, session, &workspaceBaseline{
 			snap:        snap,
 			diagnostics: slices.Clone(allDiags),
 			fileTexts:   currentTexts,
 			files:       slices.Clone(targetAbs),
-		})
+			checked:     checked,
+		}, explicitRel)
 	}
 
 	working := allDiags
@@ -857,12 +867,17 @@ func (m *Manager) workspaceSymbols(ctx context.Context, req engine.SymbolsReques
 	indexingIncomplete := false
 	startedCount := 0
 	var lastErr error
+	var untrustedLangs []string
 
 	for _, lang := range langs {
 		client, release, err := m.getOrStartClient(reqCtx, ws, lang)
 		if err != nil {
 			if code, ok := ferr.CodeOf(err); ok && code == ferr.CodeWorkspaceUntrusted {
-				return nil, err
+				// A language whose server is an untrusted project-local binary (a .venv or node_modules
+				// install) is left out; the other languages of the workspace are still searched.
+				untrustedLangs = append(untrustedLangs, lang)
+				lastErr = err
+				continue
 			}
 			lastErr = err
 			continue
@@ -916,6 +931,9 @@ func (m *Manager) workspaceSymbols(ctx context.Context, req engine.SymbolsReques
 
 	if startedCount == 0 && lastErr != nil {
 		return nil, lastErr
+	}
+	if len(untrustedLangs) > 0 {
+		indexingIncomplete = true
 	}
 
 	paths := make([]string, len(rawCandidates))
@@ -1002,6 +1020,7 @@ func (m *Manager) workspaceSymbols(ctx context.Context, req engine.SymbolsReques
 		TotalCount:         totalCount,
 		Truncated:          truncated,
 		IndexingIncomplete: indexingIncomplete,
+		UntrustedLanguages: untrustedLangs,
 		Source:             source,
 		DurationMs:         time.Since(start).Milliseconds(),
 	}
@@ -1555,18 +1574,30 @@ type diagnosticTargets struct {
 func (m *Manager) resolveDiagnosticTargets(
 	ctx context.Context,
 	workspace string,
-	requested []string,
-	captureBaseline bool,
+	req engine.DiagnosticsRequest,
 	baseline *workspaceBaseline,
 	trusted bool,
 ) (diagnosticTargets, error) {
+	requested := req.Files
+	captureBaseline := req.CaptureBaseline
 	if len(requested) > 0 {
 		absList := make([]string, 0, len(requested))
 		relList := make([]string, 0, len(requested))
+		var vanished []string
 		seen := make(map[string]struct{}, len(requested))
 		for _, raw := range requested {
 			absPath, relPath, err := ResolveFile(workspace, raw)
 			if err != nil {
+				if code, _ := ferr.CodeOf(err); req.TolerateMissingFiles && code == ferr.CodeNotFound {
+					// A file about to be created or just deleted has nothing to check itself, but the files
+					// around it still can break (or be fixed) by it.
+					if missing, ok := resolveMissingFile(workspace, raw); ok {
+						if _, supported := lsp.LanguageForFile(missing); supported && !slices.Contains(vanished, missing) {
+							vanished = append(vanished, missing)
+						}
+						continue
+					}
+				}
 				return diagnosticTargets{}, err
 			}
 			if _, dup := seen[absPath]; dup {
@@ -1576,13 +1607,15 @@ func (m *Manager) resolveDiagnosticTargets(
 			absList = append(absList, absPath)
 			relList = append(relList, relPath)
 		}
-		return diagnosticTargets{abs: absList, rel: relList}, nil
+		return diagnosticTargets{abs: absList, rel: relList, vanished: vanished}, nil
 	}
 
 	// Empty req.Files with an existing baseline: diff working tree to discover modified files.
 	if !captureBaseline && baseline != nil && baseline.snap != nil {
 		var vanished []string
-		currentSnap, snapErr := snapshot.CaptureWithOptions(ctx, workspace, nil, snapshot.CaptureOptions{Trusted: trusted})
+		// The current snapshot is taken the way the baseline one was, so the two can be compared: a workspace
+		// that was trusted after the baseline was captured still diffs against its filesystem-walk baseline.
+		currentSnap, snapErr := snapshot.CaptureWithOptions(ctx, workspace, nil, snapshot.CaptureOptions{Trusted: trusted && baseline.snap.IsGit})
 		if snapErr != nil {
 			if ctx.Err() != nil {
 				return diagnosticTargets{}, ctx.Err()
@@ -1590,12 +1623,18 @@ func (m *Manager) resolveDiagnosticTargets(
 			m.logger.Warn("capture workspace snapshot for delta diff failed", "workspace", workspace, "err", snapErr)
 		} else {
 			changedRels, diffErr := snapshot.DiffChangedFiles(ctx, baseline.snap, currentSnap)
-			if diffErr != nil {
+			switch {
+			case errors.Is(diffErr, snapshot.ErrMixedModes):
+				// The baseline came from git and git is not available now (trust was withdrawn or git failed).
+				// Nothing says what changed, so check the workspace the way a first check does.
+				m.logger.Debug("baseline and current snapshot use different modes; checking the whole workspace", "workspace", workspace)
+				return m.discoverTargets(ctx, workspace, trusted), nil
+			case diffErr != nil:
 				if ctx.Err() != nil {
 					return diagnosticTargets{}, ctx.Err()
 				}
 				m.logger.Warn("diff workspace snapshot failed", "workspace", workspace, "err", diffErr)
-			} else if len(changedRels) > 0 {
+			case len(changedRels) > 0:
 				vanished = vanishedSourceFiles(workspace, changedRels)
 				absList, relList := m.filterExistingLanguageFiles(ctx, workspace, changedRels, trusted)
 				if len(absList) > 0 {
@@ -1613,6 +1652,11 @@ func (m *Manager) resolveDiagnosticTargets(
 	}
 
 	// CaptureBaseline with empty Files, or no baseline yet: inspect recent/open + discovered workspace files.
+	return m.discoverTargets(ctx, workspace, trusted), nil
+}
+
+// discoverTargets lists the recently used and discovered source files of the workspace, up to the discovery limit.
+func (m *Manager) discoverTargets(ctx context.Context, workspace string, trusted bool) diagnosticTargets {
 	candidates := m.recentWorkspaceFiles(workspace)
 	discovered := discoverWorkspaceFiles(ctx, workspace, "", maxDiscoverFiles+1, trusted)
 	candidates = append(candidates, discovered...)
@@ -1623,7 +1667,7 @@ func (m *Manager) resolveDiagnosticTargets(
 		absList = absList[:maxDiscoverFiles]
 		relList = relList[:maxDiscoverFiles]
 	}
-	return diagnosticTargets{abs: absList, rel: relList, skipped: skipped}, nil
+	return diagnosticTargets{abs: absList, rel: relList, skipped: skipped}
 }
 
 // vanishedSourceFiles returns the absolute paths of changed workspace-relative paths that are supported source
@@ -2044,18 +2088,6 @@ func (m *Manager) isWorkspaceTrusted(workspace string) bool {
 	return ok
 }
 
-func (m *Manager) getBaseline(workspace string) *workspaceBaseline {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.baselines[workspace]
-}
-
-func (m *Manager) setBaseline(workspace string, b *workspaceBaseline) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.baselines[workspace] = b
-}
-
 func (m *Manager) recordRecentFiles(workspace, language string, files []string) {
 	if len(files) == 0 {
 		return
@@ -2149,7 +2181,7 @@ func (m *Manager) symbolFallbackFiles(ctx context.Context, workspace, language s
 	if entry, ok := m.servers[serverKey{workspace: workspace, language: language}]; ok {
 		recent = slices.Clone(entry.recentFiles)
 	}
-	if baseline := m.baselines[workspace]; baseline != nil {
+	if baseline := m.latestBaselineLocked(workspace); baseline != nil {
 		baselineSnap = baseline.snap
 		baselineFiles = slices.Clone(baseline.files)
 	}
@@ -2160,7 +2192,7 @@ func (m *Manager) symbolFallbackFiles(ctx context.Context, workspace, language s
 	}
 
 	if baselineSnap != nil {
-		curSnap, snapErr := snapshot.CaptureWithOptions(ctx, workspace, nil, snapshot.CaptureOptions{Trusted: trusted})
+		curSnap, snapErr := snapshot.CaptureWithOptions(ctx, workspace, nil, snapshot.CaptureOptions{Trusted: trusted && baselineSnap.IsGit})
 		if snapErr != nil {
 			if ctx.Err() == nil {
 				m.logger.Warn("capture workspace snapshot for symbol fallback failed", "workspace", workspace, "err", snapErr)
@@ -2168,7 +2200,7 @@ func (m *Manager) symbolFallbackFiles(ctx context.Context, workspace, language s
 		} else {
 			changed, diffErr := snapshot.DiffChangedFiles(ctx, baselineSnap, curSnap)
 			if diffErr != nil {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && !errors.Is(diffErr, snapshot.ErrMixedModes) {
 					m.logger.Warn("diff workspace snapshot for symbol fallback failed", "workspace", workspace, "err", diffErr)
 				}
 			} else {
