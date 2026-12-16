@@ -79,7 +79,7 @@ func TestDiagnosticsBaselineCapturesOfOneSessionMergeFilePerFile(t *testing.T) {
 	writeFileMust(t, filepath.Join(ws, "x", "a.go"), "package x\nfunc A() int { var x int = PRE; return x }\n")
 	writeFileMust(t, filepath.Join(ws, "y", "b.go"), "package y\nfunc B() int { return 2 }\n")
 	mgr := newTestManager(t, nil, func(srv *fakeLSP, _ string) {
-		srv.onPull = func(uri, text string) (lsp.DocumentDiagnosticReport, *lsp.RPCError, time.Duration) {
+		srv.onPull = func(_, text string) (lsp.DocumentDiagnosticReport, *lsp.RPCError, time.Duration) {
 			var items []lsp.Diagnostic
 			if strings.Contains(text, "PRE") {
 				items = append(items, errorAt(1, "pre-existing"))
@@ -192,7 +192,7 @@ func TestDiagnosticsOfADeletedFileStillChecksItsNeighbours(t *testing.T) {
 	writeFileMust(t, gone, "package pkg\nfunc Helper() int { return 1 }\n")
 	writeFileMust(t, filepath.Join(ws, "pkg", "use.go"), "package pkg\nfunc Use() int { return Helper() }\n")
 	mgr := newTestManager(t, nil, func(srv *fakeLSP, _ string) {
-		srv.onPull = func(uri, text string) (lsp.DocumentDiagnosticReport, *lsp.RPCError, time.Duration) {
+		srv.onPull = func(_, text string) (lsp.DocumentDiagnosticReport, *lsp.RPCError, time.Duration) {
 			if _, err := os.Stat(gone); err != nil && strings.Contains(text, "Helper()") {
 				return pullReport(errorAt(1, "undefined: Helper")), nil, 0
 			}

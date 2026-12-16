@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/webtile-oss/focus/internal/engine"
@@ -113,9 +114,7 @@ func mergeBaselines(prev, next *workspaceBaseline, explicit map[string]struct{})
 			merged.diagnostics = append(merged.diagnostics, d)
 		}
 	}
-	for p, text := range prev.fileTexts {
-		merged.fileTexts[p] = text
-	}
+	maps.Copy(merged.fileTexts, prev.fileTexts)
 	for p := range next.checked {
 		if _, kept := keep[p]; kept {
 			continue

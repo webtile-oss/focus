@@ -300,7 +300,7 @@ func captureGitListing(ctx context.Context, absWorkspace string) (listing gitLis
 	}
 
 	entries := make(map[string]string)
-	for _, raw := range bytes.Split(out, []byte{0}) {
+	for raw := range bytes.SplitSeq(out, []byte{0}) {
 		meta, p, found := bytes.Cut(raw, []byte{'\t'})
 		if !found || len(p) == 0 {
 			continue
