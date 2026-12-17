@@ -193,6 +193,7 @@ func StartClient(ctx context.Context, resolved ResolvedServer, workspace string,
 		_ = stdout.Close()
 		return nil, ferr.Wrap(ferr.CodeServerUnavailable, fmt.Sprintf("start %s", resolved.Name), err)
 	}
+	attachChildProcess(cmd)
 
 	proc := newManagedProcess(cmd, stdin, stdout, stderrBuf)
 	client, err := NewClientFromStreams(ctx, proc, ClientOptions{
@@ -1667,6 +1668,7 @@ func newManagedProcess(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.ReadCloser
 	}
 	go func() {
 		mp.waitErr = cmd.Wait()
+		releaseChildProcess(cmd)
 		close(mp.exited)
 	}()
 	return mp
@@ -1702,11 +1704,13 @@ func (p *managedProcess) Close() error {
 		defer timer.Stop()
 		select {
 		case <-p.exited:
+			releaseChildProcess(p.cmd)
 		case <-timer.C:
 			if p.cmd.Process != nil {
 				_ = killProcessGroup(p.cmd)
 			}
 			<-p.exited
+			releaseChildProcess(p.cmd)
 		}
 	})
 	return firstErr

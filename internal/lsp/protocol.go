@@ -784,6 +784,7 @@ func PathToURI(p string) string {
 	}
 	// Handle Windows drive paths (C:\... or C:/...), even when invoked on non-Windows hosts.
 	if isWindowsDrivePath(p) {
+		p = uppercaseWindowsDrive(p)
 		slash := strings.ReplaceAll(p, `\`, "/")
 		cleaned := path.Clean("/" + slash)
 		u := url.URL{Scheme: "file", Path: cleaned}
@@ -795,6 +796,7 @@ func PathToURI(p string) string {
 		}
 	}
 	if isWindowsDrivePath(p) {
+		p = uppercaseWindowsDrive(p)
 		slash := strings.ReplaceAll(p, `\`, "/")
 		cleaned := path.Clean("/" + slash)
 		u := url.URL{Scheme: "file", Path: cleaned}
@@ -826,9 +828,11 @@ func URIToPath(uri string) (string, error) {
 		}
 		return unc, nil
 	}
-	// Windows drive path encoded as /C:/... or /c:/...
+	// Windows drive path encoded as /C:/..., /c:/..., or percent-encoded /c%3A/... (which url.Parse
+	// decodes into /c:/...). Normalize the drive letter to uppercase so vscode-uri servers like
+	// typescript-language-server and pyright match openDocs keys consistently on Windows.
 	if len(p) >= 3 && p[0] == '/' && isASCIIAlpha(p[1]) && p[2] == ':' && (len(p) == 3 || p[3] == '/') {
-		winPath := p[1:]
+		winPath := uppercaseWindowsDrive(p[1:])
 		if runtime.GOOS == "windows" {
 			return filepath.Clean(filepath.FromSlash(winPath)), nil
 		}
@@ -846,6 +850,13 @@ func isWindowsDrivePath(p string) bool {
 
 func isASCIIAlpha(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func uppercaseWindowsDrive(p string) string {
+	if len(p) >= 2 && p[0] >= 'a' && p[0] <= 'z' && p[1] == ':' {
+		return string(p[0]-('a'-'A')) + p[1:]
+	}
+	return p
 }
 
 // ByteOffsetToUTF16 converts a UTF-8 byte offset within line into a 0-based UTF-16 code unit offset.

@@ -140,7 +140,7 @@ func TestPathURIHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Windows URIToPath error: %v", err)
 	}
-	wantWin := "c:/Users/dev/my project/app.ts"
+	wantWin := "C:/Users/dev/my project/app.ts"
 	if runtime.GOOS == "windows" {
 		wantWin = filepath.FromSlash(wantWin)
 	}
@@ -167,6 +167,50 @@ func TestPathURIHelpers(t *testing.T) {
 
 	if _, err := URIToPath("https://example.com/a.go"); err == nil {
 		t.Fatal("expected error for non-file URI scheme")
+	}
+}
+
+func TestWindowsDriveURINormalization(t *testing.T) {
+	if got := PathToURI(`c:\Users\dev\app.ts`); got != "file:///C:/Users/dev/app.ts" {
+		t.Fatalf("PathToURI(lowercase drive) = %q, want file:///C:/Users/dev/app.ts", got)
+	}
+	if got := PathToURI(`C:\Users\dev\app.ts`); got != "file:///C:/Users/dev/app.ts" {
+		t.Fatalf("PathToURI(uppercase drive) = %q, want file:///C:/Users/dev/app.ts", got)
+	}
+	wantPath := "C:/Users/dev/app.ts"
+	if runtime.GOOS == "windows" {
+		wantPath = `C:\Users\dev\app.ts`
+	}
+	for _, raw := range []string{
+		"file:///c%3A/Users/dev/app.ts",
+		"file:///c:/Users/dev/app.ts",
+		"file:///C%3A/Users/dev/app.ts",
+		"file:///C:/Users/dev/app.ts",
+	} {
+		gotPath, err := URIToPath(raw)
+		if err != nil {
+			t.Fatalf("URIToPath(%q) error: %v", raw, err)
+		}
+		if gotPath != wantPath {
+			t.Fatalf("URIToPath(%q) = %q, want %q", raw, gotPath, wantPath)
+		}
+		if gotCanon := canonicalURI(raw); gotCanon != "file:///C:/Users/dev/app.ts" {
+			t.Fatalf("canonicalURI(%q) = %q, want file:///C:/Users/dev/app.ts", raw, gotCanon)
+		}
+	}
+
+	// Verify publishDiagnostics emitted with vscode-uri's lowercase encoded drive letter
+	// matches an open document registered under the uppercase drive URI.
+	c := &Client{
+		openDocs:  map[string]*openDoc{"file:///C:/Users/dev/app.ts": {uri: "file:///C:/Users/dev/app.ts", version: 1}},
+		pushState: make(map[string]*pushDiagEntry),
+		notifyCh:  make(chan struct{}),
+	}
+	rawParams := json.RawMessage(`{"uri":"file:///c%3A/Users/dev/app.ts","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"severity":1,"message":"type mismatch"}]}`)
+	c.handleNotification("textDocument/publishDiagnostics", rawParams)
+	entry, ok := c.pushState["file:///C:/Users/dev/app.ts"]
+	if !ok || len(entry.diagnostics) != 1 || entry.diagnostics[0].Message != "type mismatch" {
+		t.Fatalf("publishDiagnostics with lowercase encoded drive URI was dropped: entry=%+v ok=%v", entry, ok)
 	}
 }
 

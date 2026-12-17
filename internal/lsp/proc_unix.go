@@ -14,6 +14,10 @@ func configureChildProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+func attachChildProcess(_ *exec.Cmd) {}
+
+func releaseChildProcess(_ *exec.Cmd) {}
+
 func killProcessGroup(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
