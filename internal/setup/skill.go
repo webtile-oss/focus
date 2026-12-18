@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/webtile-oss/focus/internal/agentskill"
@@ -83,6 +84,16 @@ type skillFile struct {
 // skillFileMode is the mode of a SKILL.md file that setup writes. The file holds no secret, and
 // agent tools running under another user or sandbox need to read it.
 const skillFileMode fs.FileMode = 0o644
+
+// fileModeMatches reports whether a file that already holds the wanted contents also has the mode setup writes. On
+// Windows Go reports only a read-only bit (0666 for a writable file, 0444 for a read-only one), so a POSIX comparison
+// with 0644 never matched and every setup run rewrote the file. There only writability is compared.
+func fileModeMatches(got, want fs.FileMode, goos string) bool {
+	if goos == "windows" {
+		return got&0o200 == want&0o200
+	}
+	return got.Perm() == want.Perm()
+}
 
 // planSkills builds setup plans for SKILL.md files matching tools and scope.
 func (r setupRun) planSkills(tools []setupTool, scope string) []setupPlan {
@@ -272,7 +283,7 @@ func (r setupRun) planSkill(t skillTarget, want []byte) setupPlan {
 		case r.undo:
 			p.state, p.verb = setupChange, "remove"
 			p.steps = []setupStep{skillRemoveStep(t)}
-		case bytes.Equal(file.data, want) && file.perm == skillFileMode:
+		case bytes.Equal(file.data, want) && fileModeMatches(file.perm, skillFileMode, runtime.GOOS):
 			p.state = setupUnchanged
 			p.detail = "up to date in " + t.path + ", not touched"
 		default:
