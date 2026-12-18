@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -492,18 +493,21 @@ func TestRunStdioSurvivesMalformedLines(t *testing.T) {
 func TestRunStdioAnswersSessionFatalShapesWithInvalidRequest(t *testing.T) {
 	t.Parallel()
 
+	// On this 2025-06-18 session every batch is refused with its own message (see batchesAllowed).
+	const batchMessage = "batch requests are not supported"
 	tests := []struct {
-		name   string
-		line   string
-		wantID string
+		name        string
+		line        string
+		wantID      string
+		wantMessage string
 	}{
 		{name: "number", line: `123`, wantID: "null"},
 		{name: "string", line: `"x"`, wantID: "null"},
 		{name: "null", line: `null`, wantID: "null"},
 		{name: "empty object", line: `{}`, wantID: "null"},
 		{name: "version only", line: `{"jsonrpc":"2.0"}`, wantID: "null"},
-		{name: "empty batch", line: `[]`, wantID: "null"},
-		{name: "batch of number", line: `[1]`, wantID: "null"},
+		{name: "empty batch", line: `[]`, wantID: "null", wantMessage: batchMessage},
+		{name: "batch of number", line: `[1]`, wantID: "null", wantMessage: batchMessage},
 		{name: "wrong version keeps id", line: `{"jsonrpc":"1.0","id":5,"method":"tools/list"}`, wantID: "5"},
 		{name: "numeric method keeps id", line: `{"jsonrpc":"2.0","id":2,"method":5}`, wantID: "2"},
 		{name: "object id", line: `{"jsonrpc":"2.0","id":{},"method":"tools/list"}`, wantID: "null"},
@@ -520,13 +524,17 @@ func TestRunStdioAnswersSessionFatalShapesWithInvalidRequest(t *testing.T) {
 				t.Fatalf("RunStdio returned %v, want nil: the session must survive the line", err)
 			}
 
+			wantMessage := tt.wantMessage
+			if wantMessage == "" {
+				wantMessage = "Invalid Request"
+			}
 			rejected := 0
 			answeredLater := false
 			for _, frame := range parseStdioFrames(t, out.String()) {
 				if frame.Error != nil && frame.Error.Code == -32600 {
 					rejected++
-					if string(frame.ID) != tt.wantID || frame.Error.Message != "Invalid Request" {
-						t.Errorf("invalid request frame id = %s message = %q, want id %s and \"Invalid Request\"", frame.ID, frame.Error.Message, tt.wantID)
+					if string(frame.ID) != tt.wantID || frame.Error.Message != wantMessage {
+						t.Errorf("invalid request frame id = %s message = %q, want id %s and %q", frame.ID, frame.Error.Message, tt.wantID, wantMessage)
 					}
 				}
 				if string(frame.ID) == "3" && frame.Result != nil {
@@ -570,5 +578,171 @@ func TestRunStdioEndsSessionOnLineOverMaxLength(t *testing.T) {
 	server := NewServerWithLogger(okBackend(), "stdio-test", discardLogger())
 	if err := RunStdio(t.Context(), server, strings.NewReader(input), &out); err == nil {
 		t.Fatal("RunStdio with a line over mcp.DefaultMaxLineLength returned nil, want an error as before")
+	}
+}
+
+// stdioSession drives RunStdio over pipes, so that a test can send a line only after it has read the
+// server's answer to an earlier one. The pipes have no buffer: a test must read each answer before it
+// sends the next line, or the server blocks writing the answer.
+type stdioSession struct {
+	t      *testing.T
+	in     *io.PipeWriter
+	out    *bufio.Reader
+	done   chan error
+	frames []string
+}
+
+func startStdioSession(t *testing.T) *stdioSession {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	s := &stdioSession{t: t, in: inW, out: bufio.NewReader(outR), done: make(chan error, 1)}
+	server := NewServerWithLogger(okBackend(), "stdio-batch-test", discardLogger())
+	go func() {
+		s.done <- RunStdio(t.Context(), server, inR, outW)
+		_ = outW.Close()
+	}()
+	t.Cleanup(func() {
+		_ = inW.Close()
+		_ = outR.Close()
+	})
+	return s
+}
+
+func (s *stdioSession) send(line string) {
+	s.t.Helper()
+	if _, err := io.WriteString(s.in, line+"\n"); err != nil {
+		s.t.Fatalf("write %s: %v", line, err)
+	}
+}
+
+// next reads one output line.
+func (s *stdioSession) next() string {
+	s.t.Helper()
+	line, err := s.out.ReadString('\n')
+	if err != nil {
+		s.t.Fatalf("read frame: %v; frames so far: %v", err, s.frames)
+	}
+	s.frames = append(s.frames, line)
+	return strings.TrimSpace(line)
+}
+
+// initialize sends initialize for version and waits for its result, then sends initialized.
+func (s *stdioSession) initialize(version string) {
+	s.t.Helper()
+	s.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + version + `","capabilities":{},"clientInfo":{"name":"x","version":"0"}}}`)
+	if got := s.next(); !strings.Contains(got, `"protocolVersion":"`+version+`"`) {
+		s.t.Fatalf("initialize answer = %s, want protocolVersion %s", got, version)
+	}
+	s.send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+}
+
+// finish closes the input and requires RunStdio to return nil.
+func (s *stdioSession) finish() {
+	s.t.Helper()
+	_ = s.in.Close()
+	if _, err := io.Copy(io.Discard, s.out); err != nil {
+		s.t.Fatalf("drain output: %v", err)
+	}
+	if err := <-s.done; err != nil {
+		s.t.Fatalf("RunStdio returned %v at EOF, want nil; frames: %v", err, s.frames)
+	}
+}
+
+const stdioBatch = `[{"jsonrpc":"2.0","id":7,"method":"tools/list"},{"jsonrpc":"2.0","id":8,"method":"tools/list"}]`
+
+func TestRunStdioRefusesBatchOnSessionThatForbidsBatches(t *testing.T) {
+	t.Parallel()
+
+	for _, version := range []string{"2025-06-18", "2025-11-25"} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			for run := range 50 {
+				s := startStdioSession(t)
+				s.initialize(version)
+				s.send(stdioBatch)
+				want := `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"batch requests are not supported"}}`
+				if got := s.next(); got != want {
+					t.Fatalf("run %d: answer to the batch = %s, want %s", run, got, want)
+				}
+				s.send(`{"jsonrpc":"2.0","id":9,"method":"tools/list"}`)
+				var frame stdioFrame
+				if err := json.Unmarshal([]byte(s.next()), &frame); err != nil || string(frame.ID) != "9" || frame.Result == nil {
+					t.Fatalf("run %d: request 9 after the batch was not answered; frames: %v", run, s.frames)
+				}
+				s.finish()
+			}
+		})
+	}
+}
+
+func TestRunStdioRefusesBatchBeforeInitializeResult(t *testing.T) {
+	t.Parallel()
+
+	s := startStdioSession(t)
+	s.send(stdioBatch)
+	want := `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"batch requests are not supported"}}`
+	if got := s.next(); got != want {
+		t.Fatalf("answer to a batch before initialize = %s, want %s", got, want)
+	}
+	s.initialize("2024-11-05")
+	s.send(`{"jsonrpc":"2.0","id":9,"method":"tools/list"}`)
+	var frame stdioFrame
+	if err := json.Unmarshal([]byte(s.next()), &frame); err != nil || string(frame.ID) != "9" || frame.Result == nil {
+		t.Fatalf("request 9 was not answered; frames: %v", s.frames)
+	}
+	s.finish()
+}
+
+func TestRunStdioPassesBatchOnSessionThatAllowsBatches(t *testing.T) {
+	t.Parallel()
+
+	for _, version := range []string{"2024-11-05", "2025-03-26"} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			s := startStdioSession(t)
+			s.initialize(version)
+			s.send(stdioBatch)
+			got := s.next()
+			var batch []stdioFrame
+			if err := json.Unmarshal([]byte(got), &batch); err != nil {
+				t.Fatalf("answer to the batch = %s, want a JSON array of responses: %v", got, err)
+			}
+			ids := map[string]bool{}
+			for _, frame := range batch {
+				if frame.Result != nil {
+					ids[string(frame.ID)] = true
+				}
+			}
+			if !ids["7"] || !ids["8"] {
+				t.Fatalf("batch answer = %s, want results for ids 7 and 8", got)
+			}
+			s.send(`{"jsonrpc":"2.0","id":9,"method":"tools/list"}`)
+			var frame stdioFrame
+			if err := json.Unmarshal([]byte(s.next()), &frame); err != nil || string(frame.ID) != "9" || frame.Result == nil {
+				t.Fatalf("request 9 after the batch was not answered; frames: %v", s.frames)
+			}
+			s.finish()
+		})
+	}
+}
+
+func TestInitializeResultVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		frame string
+		want  string
+	}{
+		{`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{}}}`, "2024-11-05"},
+		{`{"jsonrpc":"2.0","method":"x","params":{"protocolVersion":"2024-11-05"}}`, ""},
+		{`{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"\"protocolVersion\""}]}}`, ""},
+		{`{"jsonrpc":"2.0","id":3,"error":{"code":-32600,"message":"protocolVersion"}}`, ""},
+		{`not json "protocolVersion"`, ""},
+	}
+	for _, tt := range tests {
+		if got := initializeResultVersion([]byte(tt.frame)); got != tt.want {
+			t.Errorf("initializeResultVersion(%s) = %q, want %q", tt.frame, got, tt.want)
+		}
 	}
 }

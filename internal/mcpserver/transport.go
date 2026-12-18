@@ -29,13 +29,46 @@ func StreamableHTTPHandler(server *mcp.Server) http.Handler {
 // decode error, so these lines are answered here and the session continues.
 var parseErrorFrame = []byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}` + "\n")
 
+// batchRefusedFrame answers a JSON-RPC batch on a session whose protocol version does not allow batches,
+// or before the server has written its initialize result.
+var batchRefusedFrame = []byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"batch requests are not supported"}}` + "\n")
+
+// batchesAllowed reports whether a JSON-RPC batch may be passed to the SDK on a session that negotiated
+// version. go-sdk v1.9.0 ends the session on a batch for 2025-06-18 and later, and it learns the
+// negotiated version on another goroutine when initialize completes, so whether a batch ends the session
+// depends on timing. A batch is therefore passed on only when the server has written an initialize result
+// for a version that allows batches; an empty version means that no such result has been written yet.
+func batchesAllowed(version string) bool {
+	return version == "2024-11-05" || version == "2025-03-26"
+}
+
+// initializeResultVersion returns result.protocolVersion of frame when frame is a response that carries
+// one, as the result of initialize does, and "" otherwise.
+func initializeResultVersion(frame []byte) string {
+	if !bytes.Contains(frame, []byte(`"protocolVersion"`)) {
+		return ""
+	}
+	var resp struct {
+		Method string `json:"method"`
+		Result *struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(frame, &resp); err != nil || resp.Method != "" || resp.Result == nil {
+		return ""
+	}
+	return resp.Result.ProtocolVersion
+}
+
 // RunStdio serves server over newline-delimited JSON-RPC read from in and written to out. It returns
 // when in reaches EOF or ctx is canceled. out receives only JSON-RPC frames; closing in and out is
 // left to the caller.
 //
 // Each input line is checked before the SDK sees it. Blank lines are skipped. A line that is not valid
 // JSON gets a -32700 Parse error with id null, and a line the SDK would reject as fatal for the session
-// (see sessionFatal) gets a -32600 Invalid Request. The session continues after either error.
+// (see sessionFatal) gets a -32600 Invalid Request. A JSON-RPC batch gets a -32600 "batch requests are
+// not supported" with id null unless the server has written an initialize result for a protocol version
+// that allows batches (see batchesAllowed). The session continues after each of these errors.
 //
 // When in ends, RunStdio waits up to stdinDrainTimeout for in-flight requests to be answered and
 // written so closing stdin does not abort active tool calls. Canceled requests are not waited for.
@@ -43,7 +76,13 @@ func RunStdio(ctx context.Context, server *mcp.Server, in io.Reader, out io.Writ
 	pending := newPendingRequests()
 	frames := &responseWriter{out: out, pending: pending}
 	transport := &mcp.IOTransport{
-		Reader: io.NopCloser(&requestReader{ctx: ctx, in: in, pending: pending, reject: frames.writeRejection}),
+		Reader: io.NopCloser(&requestReader{
+			ctx:             ctx,
+			in:              in,
+			pending:         pending,
+			reject:          frames.writeRejection,
+			protocolVersion: frames.protocolVersion,
+		}),
 		Writer: nopWriteCloser{Writer: frames},
 	}
 	if err := server.Run(ctx, transport); err != nil {

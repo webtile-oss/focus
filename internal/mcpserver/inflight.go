@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -175,10 +176,13 @@ type requestReader struct {
 	in      io.Reader
 	pending *pendingRequests
 	// reject writes one error frame to stdout. It is responseWriter.writeRejection in RunStdio.
-	reject  func(frame []byte) error
-	partial []byte // bytes of the line that has not ended yet
-	ready   []byte // checked lines, each ending in '\n', not yet returned by Read
-	readErr error  // error from in, or from writing a rejection; returned once ready is empty
+	reject func(frame []byte) error
+	// protocolVersion returns the version of the initialize result written so far, or "". It is
+	// responseWriter.protocolVersion in RunStdio.
+	protocolVersion func() string
+	partial         []byte // bytes of the line that has not ended yet
+	ready           []byte // checked lines, each ending in '\n', not yet returned by Read
+	readErr         error  // error from in, or from writing a rejection; returned once ready is empty
 }
 
 func (r *requestReader) Read(p []byte) (int, error) {
@@ -237,6 +241,9 @@ func (r *requestReader) accept(raw []byte) {
 	case !json.Valid(line):
 		r.rejectLine(parseErrorFrame)
 		return
+	case line[0] == '[' && !batchesAllowed(r.protocolVersion()):
+		r.rejectLine(batchRefusedFrame)
+		return
 	case sessionFatal(line):
 		r.rejectLine(invalidRequestFrame(rejectionID(line)))
 		return
@@ -261,18 +268,34 @@ func (r *requestReader) setErr(err error) {
 
 // responseWriter wraps stdout and marks request IDs settled only after their response is written.
 // mu serializes whole frames: the SDK's writes and the rejections from requestReader never interleave.
+// It also records the protocol version of the initialize result that the server writes.
 type responseWriter struct {
 	out     io.Writer
 	pending *pendingRequests
 	mu      sync.Mutex
 	partial []byte
+	// negotiated holds the protocolVersion of the last initialize result written; empty before the first.
+	negotiated atomic.Value
+}
+
+// protocolVersion returns the protocol version of the initialize result that the server has written, or ""
+// when it has written none.
+func (w *responseWriter) protocolVersion() string {
+	v, _ := w.negotiated.Load().(string)
+	return v
 }
 
 // Write writes one frame from the SDK. The SDK writes a complete newline-terminated frame per call, so holding
-// mu across the call keeps frames whole.
+// mu across the call keeps frames whole. The version of an initialize result is recorded before the write, so
+// that a client that has read the result and then sends a batch finds the version known.
 func (w *responseWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	for frame := range bytes.SplitSeq(p, []byte{'\n'}) {
+		if v := initializeResultVersion(frame); v != "" {
+			w.negotiated.Store(v)
+		}
+	}
 	n, err := w.out.Write(p)
 	if n > 0 {
 		w.partial = append(w.partial, p[:n]...)
