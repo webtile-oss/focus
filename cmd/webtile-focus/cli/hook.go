@@ -91,7 +91,7 @@ func executeHook(
 		return exitUsage
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, false)
 	if code != exitOK {
 		return code
 	}

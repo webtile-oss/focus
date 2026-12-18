@@ -39,30 +39,25 @@ func executeTrust(args []string, getenv func(string) string, stdout, stderr io.W
 		return exitUsage
 	}
 	if *list && *revoke {
-		_, _ = fmt.Fprintf(stderr, "%s: --list and --revoke cannot be combined\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "--list and --revoke cannot be combined")
 	}
 	if *list && len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: trust --list takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "trust --list takes no positional arguments")
 	}
 	if len(positional) > 1 {
-		_, _ = fmt.Fprintf(stderr, "%s: trust takes at most one directory argument\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "trust takes at most one directory argument")
 	}
 
 	path, err := resolveTrustFile(visitedFlags(fs)[flagTrustFile], strings.TrimSpace(*trustFile), getenv)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	store := trust.NewStore(path)
 
 	if *list {
 		entries, err := store.List()
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 		}
 		if entries == nil {
 			entries = []string{}
@@ -93,22 +88,19 @@ func executeTrust(args []string, getenv func(string) string, stdout, stderr io.W
 	} else {
 		wd, err := os.Getwd()
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: determine working directory: %v\n", brand.BinaryName, err)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, fmt.Errorf("determine working directory: %w", err))
 		}
 		target = wd
 	}
 
 	canon, err := trust.CanonicalPath(target)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, err.Error())
 	}
 
 	if *revoke {
 		if err := store.Revoke(canon); err != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 		}
 		if *asJSON {
 			if err := writeJSON(stdout, map[string]any{
@@ -127,16 +119,13 @@ func executeTrust(args []string, getenv func(string) string, stdout, stderr io.W
 
 	info, err := os.Stat(canon)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: workspace %s: %v\n", brand.BinaryName, target, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, fmt.Errorf("workspace %s: %w", target, err))
 	}
 	if !info.IsDir() {
-		_, _ = fmt.Fprintf(stderr, "%s: workspace path is not a directory: %s\n", brand.BinaryName, target)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("workspace path is not a directory: %s", target))
 	}
 	if err := store.Trust(canon); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if *asJSON {
 		if err := writeJSON(stdout, map[string]any{

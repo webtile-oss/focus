@@ -147,8 +147,7 @@ func executeDoctor(ctx context.Context, args []string, host doctorHost, stdout, 
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: doctor takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "doctor takes no positional arguments")
 	}
 
 	getenv := host.getenv
@@ -157,8 +156,7 @@ func executeDoctor(ctx context.Context, args []string, host doctorHost, stdout, 
 	}
 	settings := clientFlags.resolve(fs, getenv)
 	if err := settings.validate(); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, err.Error())
 	}
 
 	report, failed := buildDoctorReport(ctx, host, strings.TrimSpace(*wsFlag), visitedFlags(fs)[flagTrustFile], strings.TrimSpace(*trustFileFlag), settings)

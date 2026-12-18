@@ -52,27 +52,23 @@ func executeDiagnostics(ctx context.Context, args []string, getenv func(string) 
 
 	modeNorm := strings.ToLower(strings.TrimSpace(*mode))
 	if modeNorm != "" && modeNorm != "delta" && modeNorm != "all" {
-		_, _ = fmt.Fprintf(stderr, "%s: --mode must be delta or all, got %q\n", brand.BinaryName, *mode)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--mode must be delta or all, got %q", *mode))
 	}
 	if *timeoutMs < 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: --timeout-ms must be >= 0, got %d\n", brand.BinaryName, *timeoutMs)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--timeout-ms must be >= 0, got %d", *timeoutMs))
 	}
 	if *maxDiags < 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: --max must be >= 0, got %d\n", brand.BinaryName, *maxDiags)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--max must be >= 0, got %d", *maxDiags))
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, *asJSON)
 	if code != exitOK {
 		return code
 	}
 
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	defer func() { _ = closeBackend() }()
 
@@ -89,8 +85,7 @@ func executeDiagnostics(ctx context.Context, args []string, getenv func(string) 
 		MaxDiagnostics:  *maxDiags,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 
 	if *asJSON {
@@ -139,23 +134,20 @@ func executeDefinition(ctx context.Context, args []string, getenv func(string) s
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: definition takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "definition takes no positional arguments")
 	}
 	if err := validateLocationArgs(*file, *line, *symbol, *column, *contextLines, *timeoutMs); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, err.Error())
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, *asJSON)
 	if code != exitOK {
 		return code
 	}
 
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	defer func() { _ = closeBackend() }()
 
@@ -169,8 +161,7 @@ func executeDefinition(ctx context.Context, args []string, getenv func(string) s
 		TimeoutMs:    *timeoutMs,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if *asJSON {
 		res.Normalize()
@@ -219,27 +210,23 @@ func executeReferences(ctx context.Context, args []string, getenv func(string) s
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: references takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "references takes no positional arguments")
 	}
 	if err := validateLocationArgs(*file, *line, *symbol, *column, *contextLines, *timeoutMs); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, err.Error())
 	}
 	if *maxResults < 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: --max must be >= 0, got %d\n", brand.BinaryName, *maxResults)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--max must be >= 0, got %d", *maxResults))
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, *asJSON)
 	if code != exitOK {
 		return code
 	}
 
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	defer func() { _ = closeBackend() }()
 
@@ -255,8 +242,7 @@ func executeReferences(ctx context.Context, args []string, getenv func(string) s
 		TimeoutMs:          *timeoutMs,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if *asJSON {
 		res.Normalize()
@@ -300,23 +286,20 @@ func executeHover(ctx context.Context, args []string, getenv func(string) string
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: hover takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "hover takes no positional arguments")
 	}
 	if err := validateLocationArgs(*file, *line, *symbol, *column, 0, *timeoutMs); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, err.Error())
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, *asJSON)
 	if code != exitOK {
 		return code
 	}
 
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	defer func() { _ = closeBackend() }()
 
@@ -329,8 +312,7 @@ func executeHover(ctx context.Context, args []string, getenv func(string) string
 		TimeoutMs: *timeoutMs,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if *asJSON {
 		if err := writeJSON(stdout, res); err != nil {
@@ -382,38 +364,32 @@ func executeSymbols(ctx context.Context, args []string, getenv func(string) stri
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: symbols takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "symbols takes no positional arguments")
 	}
 
 	fileVal := strings.TrimSpace(*file)
 	queryVal := strings.TrimSpace(*query)
 	if (fileVal == "" && queryVal == "") || (fileVal != "" && queryVal != "") {
-		_, _ = fmt.Fprintf(stderr, "%s: symbols requires exactly one of --file or --query\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "symbols requires exactly one of --file or --query")
 	}
 	if *contextLines < 0 || *contextLines > 20 {
-		_, _ = fmt.Fprintf(stderr, "%s: --context must be between 0 and 20, got %d\n", brand.BinaryName, *contextLines)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--context must be between 0 and 20, got %d", *contextLines))
 	}
 	if *maxResults < 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: --max must be >= 0, got %d\n", brand.BinaryName, *maxResults)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--max must be >= 0, got %d", *maxResults))
 	}
 	if *timeoutMs < 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: --timeout-ms must be >= 0, got %d\n", brand.BinaryName, *timeoutMs)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--timeout-ms must be >= 0, got %d", *timeoutMs))
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, *asJSON)
 	if code != exitOK {
 		return code
 	}
 
 	backend, closeBackend, err := connectBackend(ctx, settings, cfg, explicitRuntimeFlags(fs), logger)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	defer func() { _ = closeBackend() }()
 
@@ -426,8 +402,7 @@ func executeSymbols(ctx context.Context, args []string, getenv func(string) stri
 		TimeoutMs:    *timeoutMs,
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if *asJSON {
 		res.Normalize()
@@ -475,11 +450,10 @@ func executeStatus(ctx context.Context, args []string, getenv func(string) strin
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: status takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "status takes no positional arguments")
 	}
 
-	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stderr)
+	cfg, settings, logger, code := resolveClientRuntime(fs, clientFlags, rtFlags, getenv, stdout, stderr, *asJSON)
 	if code != exitOK {
 		return code
 	}
@@ -501,26 +475,22 @@ func executeStatus(ctx context.Context, args []string, getenv func(string) strin
 			daemonRunning = true
 			res, err = client.WorkspaceStatus(ctx, req)
 			if err != nil {
-				_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-				return exitFailure
+				return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 			}
 		} else if !errors.Is(probeErr, daemon.ErrDaemonUnreachable) {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, probeErr)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, probeErr)
 		}
 	}
 
 	if res == nil {
 		local, closeLocal, localErr := newLocalBackend(cfg, logger, false)
 		if localErr != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, localErr)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, localErr)
 		}
 		defer func() { _ = closeLocal() }()
 		res, err = local.WorkspaceStatus(ctx, req)
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 		}
 	}
 
@@ -551,22 +521,20 @@ func resolveClientRuntime(
 	clientFlags *daemonClientFlags,
 	rtFlags *runtimeFlags,
 	getenv func(string) string,
-	stderr io.Writer,
+	stdout, stderr io.Writer,
+	asJSON bool,
 ) (config.Config, daemonClientSettings, *slog.Logger, int) {
 	cfg, err := rtFlags.resolve(fs, getenv)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return config.Config{}, daemonClientSettings{}, nil, exitUsage
+		return config.Config{}, daemonClientSettings{}, nil, reportCommandFailure(stdout, stderr, asJSON, exitUsage, err)
 	}
 	settings := clientFlags.resolve(fs, getenv)
 	if err := settings.validate(); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return config.Config{}, daemonClientSettings{}, nil, exitUsage
+		return config.Config{}, daemonClientSettings{}, nil, reportCommandFailure(stdout, stderr, asJSON, exitUsage, err)
 	}
 	logger, err := newLogger(stderr, cfg.LogLevel)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return config.Config{}, daemonClientSettings{}, nil, exitUsage
+		return config.Config{}, daemonClientSettings{}, nil, reportCommandFailure(stdout, stderr, asJSON, exitUsage, err)
 	}
 	return cfg, settings, logger, exitOK
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/webtile-oss/focus/internal/brand"
+	"github.com/webtile-oss/focus/internal/ferr"
 	"github.com/webtile-oss/focus/internal/selfupdate"
 	"github.com/webtile-oss/focus/internal/version"
 )
@@ -65,18 +66,15 @@ func executeUpdate(
 		return exitUsage
 	}
 	if len(positional) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%s: update takes no positional arguments\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "update takes no positional arguments")
 	}
 
 	explicit := visitedFlags(fs)
 	if explicit["version"] && (!strings.HasPrefix(*pinned, "v") || !selfupdate.IsReleaseVersion(*pinned)) {
-		_, _ = fmt.Fprintf(stderr, "%s: --version must have the form vX.Y.Z, got %q\n", brand.BinaryName, *pinned)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("--version must have the form vX.Y.Z, got %q", *pinned))
 	}
 	if explicit["version"] && *check {
-		_, _ = fmt.Fprintf(stderr, "%s: --check cannot be combined with --version\n", brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, "--check cannot be combined with --version")
 	}
 
 	if client == nil {
@@ -89,8 +87,7 @@ func executeUpdate(
 
 	manager, hint, err := clientCopy.InstallOwner()
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if manager != "" && !clientCopy.Force {
 		if *asJSON {
@@ -101,14 +98,14 @@ func executeUpdate(
 			})
 		}
 		_, _ = fmt.Fprintf(stderr, "%s was installed by %s; run: %s (or pass --force)\n", brand.BinaryName, manager, hint)
+		writeJSONFailure(stdout, *asJSON, ferr.CodeInvalidRequest, fmt.Sprintf("%s was installed by %s; run: %s (or pass --force)", brand.BinaryName, manager, hint))
 		return exitFailure
 	}
 
 	if explicit["version"] {
 		rel, err := clientCopy.ByTag(ctx, *pinned)
 		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-			return exitFailure
+			return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 		}
 		code := installFocusRelease(ctx, &clientCopy, rel, current, *asJSON, stdout, stderr)
 		if code == exitOK {
@@ -123,20 +120,16 @@ func executeUpdate(
 	}
 
 	if _, isRelease := selfupdate.CompareVersions(current, current); !isRelease {
-		_, _ = fmt.Fprintf(stderr, "%s: build %s is not a release; choose a release with: %s update --version vX.Y.Z\n",
-			brand.BinaryName, current, brand.BinaryName)
-		return exitUsage
+		return reportUsageFailure(stdout, stderr, *asJSON, fmt.Sprintf("build %s is not a release; choose a release with: %s update --version vX.Y.Z", current, brand.BinaryName))
 	}
 
 	latest, err := clientCopy.Latest(ctx)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	cmp, ok := selfupdate.CompareVersions(current, latest.Tag)
 	if !ok {
-		_, _ = fmt.Fprintf(stderr, "%s: latest release tag %q is not a vMAJOR.MINOR.PATCH version\n", brand.BinaryName, latest.Tag)
-		return exitFailure
+		return reportFailure(stdout, stderr, *asJSON, exitFailure, ferr.CodeInternal, fmt.Sprintf("latest release tag %q is not a vMAJOR.MINOR.PATCH version", latest.Tag))
 	}
 	recordLatestRelease(latest, stderr)
 
@@ -198,8 +191,7 @@ func installFocusRelease(
 	stdout, stderr io.Writer,
 ) int {
 	if err := client.Apply(ctx, rel); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: update failed: %v\n", brand.BinaryName, err)
-		return exitFailure
+		return reportCommandFailure(stdout, stderr, asJSON, exitFailure, fmt.Errorf("update failed: %w", err))
 	}
 	if asJSON {
 		if err := writeJSON(stdout, updateJSONResult{
