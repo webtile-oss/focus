@@ -35,6 +35,9 @@ type cursorMCPFile struct {
 	exists bool
 	mode   fs.FileMode
 	doc    map[string]any
+	// symlink reports that the configured path was a symlink, so path is its target. Deleting the target would
+	// leave the link dangling, so setup then rewrites the target instead of deleting it.
+	symlink bool
 }
 
 // resolveCursorPath resolves symlinks to their target so setup updates the target and keeps the
@@ -64,7 +67,7 @@ func loadCursorMCP(path string) (cursorMCPFile, error) {
 	if err != nil {
 		return cursorMCPFile{}, err
 	}
-	file := cursorMCPFile{path: target, mode: 0o600}
+	file := cursorMCPFile{path: target, mode: 0o600, symlink: target != path}
 	info, err := os.Stat(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		file.doc = map[string]any{}

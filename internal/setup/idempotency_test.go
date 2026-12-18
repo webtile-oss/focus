@@ -145,3 +145,45 @@ func backupsBeside(t *testing.T, path string) []string {
 	}
 	return matches
 }
+
+// TestOwnedOnlyCursorSymlinkIsRewrittenNotDeleted checks that undo keeps a symlinked mcp.json: deleting its target
+// would leave the link dangling, so setup rewrites the target without the entry.
+func TestOwnedOnlyCursorSymlinkIsRewrittenNotDeleted(t *testing.T) {
+	h := newFakeHarnessHost(t)
+	cursorDir := filepath.Join(h.home, ".cursor")
+	targetDir := filepath.Join(h.home, "dotfiles")
+	for _, d := range []string{cursorDir, targetDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mcpPath := filepath.Join(cursorDir, "mcp.json")
+	target := filepath.Join(targetDir, "mcp.json")
+	if err := os.WriteFile(target, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, mcpPath); err != nil {
+		t.Skipf("symlinks are not available here: %v", err)
+	}
+
+	code, stdout, stderr := h.run(Options{Yes: true, Harness: "grok", UpdateCheck: "off"})
+	if code != ExitOK {
+		t.Fatalf("cursor add exit = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+	}
+	h.now = h.now.Add(time.Minute)
+	code, stdout, stderr = h.run(Options{Yes: true, Undo: true, Harness: "grok"})
+	if code != ExitOK {
+		t.Fatalf("cursor undo exit = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
+	}
+	info, err := os.Lstat(mcpPath)
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("undo removed or replaced the symlink %s (lstat %v, err %v)", mcpPath, info, err)
+	}
+	raw, err := os.ReadFile(target) //nolint:gosec // G304: test fixture in t.TempDir.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "webtile-focus") {
+		t.Fatalf("undo left the entry in the symlink target:\n%s", raw)
+	}
+}

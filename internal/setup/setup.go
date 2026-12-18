@@ -1268,23 +1268,9 @@ func (r setupRun) verifiedAddStep(tool setupTool, h *harnesscan.Harness, bin str
 // nothing else is written without a backup, and undo deletes it instead of leaving an empty document behind.
 func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep {
 	now := r.env.now()
-	backup := cursorBackupPath(file.path, now)
 	owned, _ := file.ownedOnly() // an invalid mcpServers value already failed the plan in registered()
-	var show string
-	switch {
-	case entry == nil && owned:
-		show = fmt.Sprintf("delete %s, which holds only mcpServers.%s", file.path, setupServerName)
-	case entry == nil:
-		show = fmt.Sprintf("back up %s to %s, then remove mcpServers.%s from %s", file.path, backup, setupServerName, file.path)
-	case file.exists && owned:
-		show = fmt.Sprintf("add mcpServers.%s to %s, which holds nothing else and needs no backup", setupServerName, file.path)
-	case file.exists:
-		show = fmt.Sprintf("back up %s to %s, then add mcpServers.%s to %s", file.path, backup, setupServerName, file.path)
-	default:
-		show = fmt.Sprintf("create %s with mcpServers.%s", file.path, setupServerName)
-	}
 	return setupStep{
-		show: show,
+		show: cursorStepShow(file, entry, owned, cursorBackupPath(file.path, now)),
 		run: func(context.Context) error {
 			current, err := loadCursorMCP(file.path)
 			if err != nil {
@@ -1294,7 +1280,7 @@ func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep
 			if err != nil {
 				return err
 			}
-			if entry == nil && ownedNow {
+			if entry == nil && ownedNow && !file.symlink {
 				if !current.exists {
 					return nil
 				}
@@ -1307,6 +1293,22 @@ func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep
 			_, err = updated.save(now, !ownedNow)
 			return err
 		},
+	}
+}
+
+// cursorStepShow describes the cursorStep change for the plan output. It names the backup only when one is written.
+func cursorStepShow(file cursorMCPFile, entry map[string]any, owned bool, backup string) string {
+	switch {
+	case entry == nil && owned && !file.symlink:
+		return fmt.Sprintf("delete %s, which holds only mcpServers.%s", file.path, setupServerName)
+	case entry == nil:
+		return fmt.Sprintf("back up %s to %s, then remove mcpServers.%s from %s", file.path, backup, setupServerName, file.path)
+	case file.exists && owned:
+		return fmt.Sprintf("add mcpServers.%s to %s, which holds nothing else and needs no backup", setupServerName, file.path)
+	case file.exists:
+		return fmt.Sprintf("back up %s to %s, then add mcpServers.%s to %s", file.path, backup, setupServerName, file.path)
+	default:
+		return fmt.Sprintf("create %s with mcpServers.%s", file.path, setupServerName)
 	}
 }
 

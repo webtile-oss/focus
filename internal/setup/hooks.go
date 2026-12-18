@@ -206,7 +206,7 @@ func (r setupRun) jsonHookStep(h jsonHookHarness, path string, desired []hookEnt
 			if err != nil {
 				return err
 			}
-			if ownedNow && len(updated) == 0 {
+			if ownedNow && len(updated) == 0 && !current.symlink {
 				if !current.exists {
 					return nil
 				}
