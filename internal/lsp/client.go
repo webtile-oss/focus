@@ -207,7 +207,7 @@ func StartClient(ctx context.Context, resolved ResolvedServer, workspace string,
 		ReopenOnChange: resolved.ReopenOnChange,
 	})
 	if err != nil {
-		_ = proc.Close()
+		_ = proc.Kill()
 		return nil, withStartupStderr(err, stderrBuf.String())
 	}
 	client.proc = proc
@@ -288,7 +288,7 @@ func NewClientFromStreams(ctx context.Context, rwc io.ReadWriteCloser, opts Clie
 
 	var initResult InitializeResult
 	if err := c.conn.Call(initCtx, "initialize", initParams, &initResult); err != nil {
-		_ = c.conn.Close()
+		c.abortStartup(rwc)
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, ferr.Wrap(ferr.CodeTimeout, "lsp initialize timed out", err)
 		}
@@ -296,7 +296,7 @@ func NewClientFromStreams(ctx context.Context, rwc io.ReadWriteCloser, opts Clie
 	}
 
 	if err := c.conn.NotifyContext(initCtx, "initialized", struct{}{}); err != nil {
-		_ = c.conn.Close()
+		c.abortStartup(rwc)
 		return nil, ferr.Wrap(ferr.CodeLSPProtocol, "lsp initialized notification failed", err)
 	}
 
@@ -1691,7 +1691,20 @@ func (p *managedProcess) Write(b []byte) (int, error) {
 	return p.stdin.Write(b)
 }
 
+// Close closes the streams and waits up to 2 seconds for the server to exit on its own before killing its
+// process group.
 func (p *managedProcess) Close() error {
+	return p.stop(2 * time.Second)
+}
+
+// Kill closes the streams and kills the process group without waiting for a graceful exit. It is used when
+// the initialize handshake failed: a server that never answered initialize does not exit on stdin EOF either.
+func (p *managedProcess) Kill() error {
+	return p.stop(0)
+}
+
+// stop closes the streams once, then waits up to grace for the server to exit before killing its process group.
+func (p *managedProcess) stop(grace time.Duration) error {
 	var firstErr error
 	p.closeOnce.Do(func() {
 		if err := p.stdin.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
@@ -1700,7 +1713,7 @@ func (p *managedProcess) Close() error {
 		if err := p.stdout.Close(); err != nil && !errors.Is(err, os.ErrClosed) && firstErr == nil {
 			firstErr = err
 		}
-		timer := time.NewTimer(2 * time.Second)
+		timer := time.NewTimer(grace)
 		defer timer.Stop()
 		select {
 		case <-p.exited:
@@ -1714,6 +1727,20 @@ func (p *managedProcess) Close() error {
 		}
 	})
 	return firstErr
+}
+
+// processKiller is implemented by a stream that owns a child process, such as managedProcess.
+type processKiller interface {
+	Kill() error
+}
+
+// abortStartup closes the connection after a failed handshake. A process stream is killed first and at once:
+// a server that did not finish initialize would otherwise be waited for through the graceful-exit grace period.
+func (c *Client) abortStartup(rwc io.ReadWriteCloser) {
+	if killer, ok := rwc.(processKiller); ok {
+		_ = killer.Kill()
+	}
+	_ = c.conn.Close()
 }
 
 type ringBuffer struct {
