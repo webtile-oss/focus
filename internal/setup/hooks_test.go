@@ -2,6 +2,8 @@ package setup
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -253,12 +255,14 @@ func TestClaudeNullHooksTimeoutAndAgyUndoOrphanCleanup(t *testing.T) {
 		if code != ExitOK {
 			t.Fatalf("agy undo exit = %d (stderr=%q)\nstdout:\n%s", code, stderr, stdout)
 		}
+		// The file held only webtile-focus's entry, so undo deletes the file rather than leaving {}.
 		raw, err := os.ReadFile(hooksPath) //nolint:gosec // G304: test fixture.
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), "webtile-focus") {
-			t.Fatalf("agy undo left orphan webtile-focus entry:\n%s", raw)
-		}
+		t.Fatalf("agy undo left hooks.json after removing its only entry:\n%s", raw)
 	})
 }

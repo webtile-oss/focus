@@ -1271,7 +1271,7 @@ func TestDecodeCursorMCPAndBackupSecurity(t *testing.T) {
 		if err != nil {
 			t.Fatalf("withServer: %v", err)
 		}
-		backup, err := updated.save(time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC))
+		backup, err := updated.save(time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC), true)
 		if err != nil {
 			t.Fatalf("save: %v", err)
 		}

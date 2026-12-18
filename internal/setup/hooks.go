@@ -198,22 +198,43 @@ func (r setupRun) jsonHookStep(h jsonHookHarness, path string, desired []hookEnt
 			if err != nil {
 				return err
 			}
+			ownedNow, err := h.holdsOnlyOwned(current.doc)
+			if err != nil {
+				return err
+			}
 			updated, _, err := h.applyOwned(current.doc, desired)
 			if err != nil {
 				return err
 			}
+			if ownedNow && len(updated) == 0 {
+				if !current.exists {
+					return nil
+				}
+				return removeOwnedFile(current.path)
+			}
 			current.doc = updated
-			return saveHookDoc(current, now)
+			return saveHookDoc(current, now, !ownedNow)
 		},
 	}
 }
 
-func saveHookDoc(f cursorMCPFile, now time.Time) error {
+// holdsOnlyOwned reports whether doc holds nothing but webtile-focus hook entries, so removing them leaves no user
+// content behind. Such a file needs no backup.
+func (h jsonHookHarness) holdsOnlyOwned(doc map[string]any) (bool, error) {
+	left, _, err := h.applyOwned(doc, nil)
+	if err != nil {
+		return false, err
+	}
+	return len(left) == 0, nil
+}
+
+// saveHookDoc writes f atomically. When backup is set and f exists, it first creates an exclusive backup of f.raw.
+func saveHookDoc(f cursorMCPFile, now time.Time, backup bool) error {
 	data, err := encodeCursorMCP(f.doc)
 	if err != nil {
 		return err
 	}
-	if f.exists {
+	if f.exists && backup {
 		if _, err := writeUniqueBackupFile(cursorBackupPath(f.path, now), f.raw); err != nil {
 			return fmt.Errorf("backup %s: %w", f.path, err)
 		}

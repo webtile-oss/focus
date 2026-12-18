@@ -1264,14 +1264,20 @@ func (r setupRun) verifiedAddStep(tool setupTool, h *harnesscan.Harness, bin str
 	}
 }
 
-// cursorStep returns the setupStep that updates or removes mcpServers["webtile-focus"] in file.
+// cursorStep returns the setupStep that updates or removes mcpServers["webtile-focus"] in file. A file that holds
+// nothing else is written without a backup, and undo deletes it instead of leaving an empty document behind.
 func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep {
 	now := r.env.now()
 	backup := cursorBackupPath(file.path, now)
+	owned, _ := file.ownedOnly() // an invalid mcpServers value already failed the plan in registered()
 	var show string
 	switch {
+	case entry == nil && owned:
+		show = fmt.Sprintf("delete %s, which holds only mcpServers.%s", file.path, setupServerName)
 	case entry == nil:
 		show = fmt.Sprintf("back up %s to %s, then remove mcpServers.%s from %s", file.path, backup, setupServerName, file.path)
+	case file.exists && owned:
+		show = fmt.Sprintf("add mcpServers.%s to %s, which holds nothing else and needs no backup", setupServerName, file.path)
 	case file.exists:
 		show = fmt.Sprintf("back up %s to %s, then add mcpServers.%s to %s", file.path, backup, setupServerName, file.path)
 	default:
@@ -1284,11 +1290,21 @@ func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep
 			if err != nil {
 				return err
 			}
+			ownedNow, err := current.ownedOnly()
+			if err != nil {
+				return err
+			}
+			if entry == nil && ownedNow {
+				if !current.exists {
+					return nil
+				}
+				return removeOwnedFile(current.path)
+			}
 			updated, err := current.withServer(entry)
 			if err != nil {
 				return err
 			}
-			_, err = updated.save(now)
+			_, err = updated.save(now, !ownedNow)
 			return err
 		},
 	}

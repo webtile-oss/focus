@@ -171,23 +171,52 @@ func (f cursorMCPFile) withServer(entry map[string]any) (cursorMCPFile, error) {
 	return f, nil
 }
 
-// save writes f atomically after creating an exclusive byte-for-byte backup of any existing file.
-func (f cursorMCPFile) save(now time.Time) (string, error) {
+// ownedOnly reports whether f holds nothing but mcpServers["webtile-focus"], so no user content would be lost by
+// replacing or removing the file. Such a file needs no backup, and removing the entry from it leaves nothing.
+func (f cursorMCPFile) ownedOnly() (bool, error) {
+	servers, err := f.servers()
+	if err != nil {
+		return false, err
+	}
+	for key := range f.doc {
+		if key != "mcpServers" {
+			return false, nil
+		}
+	}
+	for name := range servers {
+		if name != setupServerName {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// save writes f atomically. When backup is set and f exists, it first creates an exclusive byte-for-byte backup.
+func (f cursorMCPFile) save(now time.Time, backup bool) (string, error) {
 	data, err := encodeCursorMCP(f.doc)
 	if err != nil {
 		return "", err
 	}
-	backup := ""
-	if f.exists {
-		backup = cursorBackupPath(f.path, now)
-		if err := writeBackupFile(backup, f.raw); err != nil {
-			return "", fmt.Errorf("backup %s: %w", backup, err)
+	backupPath := ""
+	if f.exists && backup {
+		backupPath = cursorBackupPath(f.path, now)
+		if err := writeBackupFile(backupPath, f.raw); err != nil {
+			return "", fmt.Errorf("backup %s: %w", backupPath, err)
 		}
 	}
 	if err := replaceFile(f.path, data, f.mode); err != nil {
-		return backup, err
+		return backupPath, err
 	}
-	return backup, nil
+	return backupPath, nil
+}
+
+// removeOwnedFile deletes path, a configuration file that holds only entries setup wrote. A missing file is not an
+// error, because the file may already be gone.
+func removeOwnedFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // cursorBackupPath returns the backup filename written beside path before modifying it.
