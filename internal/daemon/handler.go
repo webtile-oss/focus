@@ -598,13 +598,15 @@ const (
 	drainLimit        = 1 << 20
 )
 
-// drainBody records whether the handler read its request body to EOF.
+// drainBody records whether the handler read its request body at all, and whether it read it to EOF.
 type drainBody struct {
 	io.ReadCloser
+	read   bool
 	sawEOF bool
 }
 
 func (b *drainBody) Read(p []byte) (int, error) {
+	b.read = true
 	n, err := b.ReadCloser.Read(p)
 	if err == io.EOF {
 		b.sawEOF = true
@@ -619,6 +621,10 @@ func (b *drainBody) Read(p []byte) (int, error) {
 // the client as connection resets. The drain reads at most drainLimit bytes and waits at most drainReadDeadline
 // for them. A body larger than drainLimit, or one still arriving after drainReadDeadline, can still end in a
 // reset, so the client may see the reset instead of the response.
+//
+// A request with "Expect: 100-continue" whose body the handler never read is not drained: the client has not
+// sent that body yet, and reading it would make net/http send "100 Continue" and invite the upload. Such a
+// request is answered at once.
 func drainUnreadBody(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body == nil || r.Body == http.NoBody {
@@ -628,7 +634,7 @@ func drainUnreadBody(h http.Handler) http.Handler {
 		body := &drainBody{ReadCloser: r.Body}
 		r.Body = body
 		h.ServeHTTP(w, r)
-		if body.sawEOF {
+		if body.sawEOF || (!body.read && expectsContinue(r)) {
 			return
 		}
 		rc := http.NewResponseController(w)
@@ -636,6 +642,18 @@ func drainUnreadBody(h http.Handler) http.Handler {
 		_, _ = io.Copy(io.Discard, io.LimitReader(body, drainLimit))
 		_ = rc.SetReadDeadline(time.Time{})
 	})
+}
+
+// expectsContinue reports whether r carries "Expect: 100-continue".
+func expectsContinue(r *http.Request) bool {
+	for _, v := range r.Header.Values("Expect") {
+		for token := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "100-continue") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func closeUnreadBody(w http.ResponseWriter, r *http.Request) {
