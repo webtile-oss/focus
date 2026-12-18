@@ -203,7 +203,6 @@ func TestCleanChildEnvStripsThirdPartyAPIKeys(t *testing.T) {
 	want := []string{
 		"PATH=/usr/bin:/bin",
 		"API_KEYBOARD_LAYOUT=us",
-		"GITHUB_TOKEN=needed-for-private-modules",
 		"HOME=/home/example",
 	}
 	if !slices.Equal(got, want) {
