@@ -591,26 +591,50 @@ func (h *apiHandler) refuseUnread(w http.ResponseWriter, r *http.Request, status
 	h.writeError(w, r, status, code, msg)
 }
 
-// drainLimit bounds how much of an unread request body drainUnreadBody reads after the handler returns, and
-// drainDeadline bounds the time spent on it.
+// drainReadDeadline bounds how long drainUnreadBody waits for the rest of a request body after the handler
+// returns. drainLimit bounds how many bytes it reads.
 const (
-	drainLimit    = 1 << 20
-	drainDeadline = 2 * time.Second
+	drainReadDeadline = 250 * time.Millisecond
+	drainLimit        = 1 << 20
 )
 
-// drainUnreadBody wraps h so that a request body the handler did not read is drained after the handler returns,
-// up to drainLimit bytes. Go's server closes a connection that carries "Connection: close" without reading the
-// rest of the body, and the kernel then resets the connection. Windows discards a response that is already
-// buffered when a reset arrives, so refused requests (415, 403, 413) reach the client as connection resets. A body
-// larger than drainLimit still resets the connection, and the client sees the reset instead of the response.
+// drainBody records whether the handler read its request body to EOF.
+type drainBody struct {
+	io.ReadCloser
+	sawEOF bool
+}
+
+func (b *drainBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.sawEOF = true
+	}
+	return n, err
+}
+
+// drainUnreadBody wraps h so that a request body the handler did not read to EOF is drained after the handler
+// returns, and the response is written only after the drain. Go's server closes a connection that carries
+// "Connection: close" with unread bytes in its receive buffer, and the kernel then resets the connection. Windows
+// discards a response that is already buffered when a reset arrives, so refused requests (415, 403, 413) reach
+// the client as connection resets. The drain reads at most drainLimit bytes and waits at most drainReadDeadline
+// for them. A body larger than drainLimit, or one still arriving after drainReadDeadline, can still end in a
+// reset, so the client may see the reset instead of the response.
 func drainUnreadBody(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.ServeHTTP(w, r)
 		if r.Body == nil || r.Body == http.NoBody {
+			h.ServeHTTP(w, r)
 			return
 		}
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(drainDeadline))
-		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, drainLimit))
+		body := &drainBody{ReadCloser: r.Body}
+		r.Body = body
+		h.ServeHTTP(w, r)
+		if body.sawEOF {
+			return
+		}
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Now().Add(drainReadDeadline))
+		_, _ = io.Copy(io.Discard, io.LimitReader(body, drainLimit))
+		_ = rc.SetReadDeadline(time.Time{})
 	})
 }
 
