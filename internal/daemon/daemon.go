@@ -256,7 +256,7 @@ func New(opts Options) (*Server, error) {
 			onShutdown:   s.requestShutdown,
 		})
 		s.endpoints = append(s.endpoints, endpoint{
-			server:   newHTTPServer(tcpHandler, opts.Logger, s.act),
+			server:   newHTTPServer(drainUnreadBody(tcpHandler), opts.Logger, s.act),
 			listener: tcpLn,
 		})
 	}

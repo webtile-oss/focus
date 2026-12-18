@@ -591,6 +591,29 @@ func (h *apiHandler) refuseUnread(w http.ResponseWriter, r *http.Request, status
 	h.writeError(w, r, status, code, msg)
 }
 
+// drainLimit bounds how much of an unread request body drainUnreadBody reads after the handler returns, and
+// drainDeadline bounds the time spent on it.
+const (
+	drainLimit    = 1 << 20
+	drainDeadline = 2 * time.Second
+)
+
+// drainUnreadBody wraps h so that a request body the handler did not read is drained after the handler returns,
+// up to drainLimit bytes. Go's server closes a connection that carries "Connection: close" without reading the
+// rest of the body, and the kernel then resets the connection. Windows discards a response that is already
+// buffered when a reset arrives, so refused requests (415, 403, 413) reach the client as connection resets. A body
+// larger than drainLimit still resets the connection, and the client sees the reset instead of the response.
+func drainUnreadBody(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		if r.Body == nil || r.Body == http.NoBody {
+			return
+		}
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(drainDeadline))
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, drainLimit))
+	})
+}
+
 func closeUnreadBody(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength == 0 {
 		return
