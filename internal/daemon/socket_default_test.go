@@ -261,3 +261,68 @@ func TestDaemonSpawnEnvIsolatesPiSessionTempDir(t *testing.T) {
 		t.Fatalf("non-Pi env without extra = %v, want nil (inherit parent)", gotNormal)
 	}
 }
+
+// TestDefaultSocketPathNeverReplacesTooLongXDGRuntimeDir pins F-05: a set XDG_RUNTIME_DIR that is
+// too long must not fall through to /run/user/<uid> or the cache directory, where a daemon that a
+// different environment started may be listening.
+func TestDefaultSocketPathNeverReplacesTooLongXDGRuntimeDir(t *testing.T) {
+	t.Parallel()
+	linuxEnv := func(runtimeDir, cache string) socketEnv {
+		return socketEnv{
+			goos:         "linux",
+			getenv:       func(k string) string { return map[string]string{"XDG_RUNTIME_DIR": runtimeDir}[k] },
+			userCacheDir: func() (string, error) { return cache, nil },
+			tempDir:      func() string { return "/var/tmp" },
+			uid:          1000,
+			privateDir:   func(d string) bool { return d == "/run/user/1000" },
+		}
+	}
+	longRuntime := "/" + strings.Repeat("x", 100)
+
+	t.Run("falls back to a hashed temp directory, not /run/user or the cache", func(t *testing.T) {
+		t.Parallel()
+		got := defaultSocketPath(linuxEnv(longRuntime, "/home/u/.cache"))
+		if !strings.HasPrefix(got, "/var/tmp/wtf-") || !strings.HasSuffix(got, "/daemon.sock") {
+			t.Fatalf("defaultSocketPath = %q, want /var/tmp/wtf-<hash>/daemon.sock", got)
+		}
+		if strings.HasPrefix(got, "/run/user/") || strings.HasPrefix(got, "/home/u/.cache") {
+			t.Fatalf("defaultSocketPath = %q fell through to a shared runtime or cache directory", got)
+		}
+		if len(got) > MaxSocketPath("linux") {
+			t.Fatalf("len(%q) = %d > %d", got, len(got), MaxSocketPath("linux"))
+		}
+	})
+
+	t.Run("the hashed path depends on the XDG_RUNTIME_DIR value and is stable", func(t *testing.T) {
+		t.Parallel()
+		first := defaultSocketPath(linuxEnv(longRuntime, "/home/u/.cache"))
+		second := defaultSocketPath(linuxEnv("/"+strings.Repeat("y", 100), "/home/u/.cache"))
+		if first == second {
+			t.Fatalf("two different too-long XDG_RUNTIME_DIR values share %q", first)
+		}
+		if again := defaultSocketPath(linuxEnv(longRuntime, "/home/u/.cache")); again != first {
+			t.Fatalf("fallback is not stable: %q then %q", first, again)
+		}
+	})
+
+	t.Run("never shares the hashed path of a cache directory with the same path", func(t *testing.T) {
+		t.Parallel()
+		long := "/" + strings.Repeat("c", 100)
+		withRuntime := defaultSocketPath(linuxEnv(long, "/home/u/.cache"))
+		cacheOnly := linuxEnv("", long)
+		cacheOnly.privateDir = func(string) bool { return false }
+		withCache := defaultSocketPath(cacheOnly)
+		if withRuntime == "" || withRuntime == withCache {
+			t.Fatalf("runtime fallback %q and cache fallback %q must be two different non-empty paths", withRuntime, withCache)
+		}
+	})
+
+	t.Run("gives no socket path when the temp fallback is also too long", func(t *testing.T) {
+		t.Parallel()
+		env := linuxEnv(longRuntime, "/home/u/.cache")
+		env.tempDir = func() string { return "/" + strings.Repeat("t", 100) }
+		if got := defaultSocketPath(env); got != "" {
+			t.Fatalf("defaultSocketPath = %q, want \"\"", got)
+		}
+	})
+}
