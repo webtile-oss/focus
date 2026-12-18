@@ -32,15 +32,15 @@ func TestRefusedRequestResponseReachesClient(t *testing.T) {
 			t.Parallel()
 
 			api := newAPIHandler(handlerConfig{backend: newFakeBackend(), logger: discardLogger()})
-			srv := &http.Server{Handler: drainUnreadBody(api)}
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			srv := &http.Server{Handler: drainUnreadBody(api), ReadHeaderTimeout: 5 * time.Second}
+			ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatalf("listen: %v", err)
 			}
 			go func() { _ = srv.Serve(ln) }()
 			t.Cleanup(func() { _ = srv.Close() })
 
-			conn, err := net.Dial("tcp", ln.Addr().String())
+			conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", ln.Addr().String())
 			if err != nil {
 				t.Fatalf("dial: %v", err)
 			}
@@ -83,7 +83,7 @@ func TestDrainSkipsBodyReadToEOF(t *testing.T) {
 	t.Parallel()
 
 	body := &eofCountingBody{r: strings.NewReader("payload")}
-	req, err := http.NewRequest(http.MethodPost, "/v1/diagnostics", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/diagnostics", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}

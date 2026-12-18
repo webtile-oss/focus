@@ -16,20 +16,14 @@ import (
 	"github.com/webtile-oss/focus/internal/engine"
 )
 
-// TestMCPFallbackInProcess makes the daemon directory unusable: the socket sits under a regular file, and HOME and
+// TestMCPFallback makes the daemon directory unusable: the socket sits under a regular file, and HOME and
 // the XDG directories point below the same file. The socket is passed explicitly, so the default endpoint is never
 // resolved and this test cannot reach a running daemon. Tool calls must still be answered in this process, and the
 // warning must be written once to stderr.
-func TestMCPFallbackInProcess(t *testing.T) {
+func TestMCPFallback(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the Windows daemon endpoint is TCP on 127.0.0.1, which this test must not reach")
 	}
-	// A short directory keeps the socket path within the Unix socket length limit.
-	base, err := os.MkdirTemp("", "mcpfb")
-	if err != nil {
-		t.Fatalf("MkdirTemp: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	ws := t.TempDir()
 	fb := &fakeBackend{
 		statusRes: &engine.StatusResult{
@@ -41,7 +35,7 @@ func TestMCPFallbackInProcess(t *testing.T) {
 	}
 	withFakeBackend(t, fb)
 
-	blocker := filepath.Join(base, "blocker")
+	blocker := filepath.Join(t.TempDir(), "blocker")
 	if err := os.WriteFile(blocker, []byte("a regular file, not a directory"), 0o600); err != nil {
 		t.Fatalf("write blocker: %v", err)
 	}
