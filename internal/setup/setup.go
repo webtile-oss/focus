@@ -1280,15 +1280,22 @@ func (r setupRun) cursorStep(file cursorMCPFile, entry map[string]any) setupStep
 			if err != nil {
 				return err
 			}
-			if entry == nil && ownedNow && !file.symlink {
-				if !current.exists {
-					return nil
-				}
-				return removeOwnedFile(current.path)
-			}
 			updated, err := current.withServer(entry)
 			if err != nil {
 				return err
+			}
+			if entry == nil && !file.symlink && updated.empty() {
+				// Nothing is left, so the file is deleted instead of being left as an empty document. A file that
+				// held anything besides setup's own entry is backed up first.
+				if !current.exists {
+					return nil
+				}
+				if !ownedNow {
+					if err := writeBackupFile(cursorBackupPath(current.path, now), current.raw); err != nil {
+						return fmt.Errorf("backup %s: %w", current.path, err)
+					}
+				}
+				return removeOwnedFile(current.path)
 			}
 			_, err = updated.save(now, !ownedNow)
 			return err
@@ -1301,6 +1308,8 @@ func cursorStepShow(file cursorMCPFile, entry map[string]any, owned bool, backup
 	switch {
 	case entry == nil && owned && !file.symlink:
 		return fmt.Sprintf("delete %s, which holds only mcpServers.%s", file.path, setupServerName)
+	case entry == nil && !file.symlink && file.onlyServerIsOwned():
+		return fmt.Sprintf("back up %s to %s, then delete %s, which holds nothing else once mcpServers.%s is removed", file.path, backup, file.path, setupServerName)
 	case entry == nil:
 		return fmt.Sprintf("back up %s to %s, then remove mcpServers.%s from %s", file.path, backup, setupServerName, file.path)
 	case file.exists && owned:

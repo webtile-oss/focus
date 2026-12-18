@@ -34,16 +34,30 @@ func TestSecondSetupRunLeavesPiExtensionAndSkillUntouched(t *testing.T) {
 	}
 }
 
-// TestOwnedOnlyHooksFileIsNotBackedUpAndUndoDeletesIt covers the agy hooks file, which holds only setup's entry. An
-// update must not leave a backup, and undo must delete the file instead of leaving {}.
+// TestOwnedOnlyHooksFileIsNotBackedUpAndUndoDeletesIt covers the agy hooks file, which holds only setup's entry, as an
+// earlier install at another path wrote it. An update must not leave a backup, and undo must delete the file instead
+// of leaving {}.
 func TestOwnedOnlyHooksFileIsNotBackedUpAndUndoDeletesIt(t *testing.T) {
 	h := newFakeHarnessHost(t, "agy")
 	hooksPath := filepath.Join(h.home, ".gemini", "config", "hooks.json")
 	if err := os.MkdirAll(filepath.Dir(hooksPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	seed := `{"webtile-focus":{"PreToolUse":[{"matcher":"edit_file","hooks":[{"type":"command","command":"webtile-focus hook --harness agy --phase pre","timeout":10}]}]}}`
-	if err := os.WriteFile(hooksPath, []byte(seed), 0o600); err != nil {
+	var agy jsonHookHarness
+	for _, hh := range jsonHookHarnesses {
+		if hh.name == "agy" {
+			agy = hh
+		}
+	}
+	seedDoc, _, err := agy.applyOwned(map[string]any{}, agy.entriesForProgram("/old/bin/webtile-focus"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := encodeCursorMCP(seedDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooksPath, seed, 0o600); err != nil {
 		t.Fatal(err)
 	}
 

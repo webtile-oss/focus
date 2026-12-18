@@ -198,7 +198,7 @@ func (r setupRun) jsonHookStep(h jsonHookHarness, path string, desired []hookEnt
 			if err != nil {
 				return err
 			}
-			ownedNow, err := h.holdsOnlyOwned(current.doc)
+			ownedNow, err := h.holdsOnlyOwned(current)
 			if err != nil {
 				return err
 			}
@@ -206,9 +206,16 @@ func (r setupRun) jsonHookStep(h jsonHookHarness, path string, desired []hookEnt
 			if err != nil {
 				return err
 			}
-			if ownedNow && len(updated) == 0 && !current.symlink {
+			if len(updated) == 0 && !current.symlink {
+				// Nothing is left, so the file is deleted instead of being left as {}. A file that held anything
+				// besides setup's own entries is backed up first.
 				if !current.exists {
 					return nil
+				}
+				if !ownedNow {
+					if _, err := writeUniqueBackupFile(cursorBackupPath(current.path, now), current.raw); err != nil {
+						return fmt.Errorf("backup %s: %w", current.path, err)
+					}
 				}
 				return removeOwnedFile(current.path)
 			}
@@ -218,14 +225,55 @@ func (r setupRun) jsonHookStep(h jsonHookHarness, path string, desired []hookEnt
 	}
 }
 
-// holdsOnlyOwned reports whether doc holds nothing but webtile-focus hook entries, so removing them leaves no user
-// content behind. Such a file needs no backup.
-func (h jsonHookHarness) holdsOnlyOwned(doc map[string]any) (bool, error) {
-	left, _, err := h.applyOwned(doc, nil)
+// holdsOnlyOwned reports whether f holds exactly the hook entries that setup writes and nothing else, so replacing
+// or removing it loses no user content and needs no backup. That is an empty document, or the document that
+// applyOwned builds from an empty one for the program that f's own webtile-focus hooks run. A user's edit inside
+// setup's own entries (a changed matcher or timeout, an added field) is user content, and so is anything that the
+// parsed document cannot show, such as a second object with the same key.
+func (h jsonHookHarness) holdsOnlyOwned(f cursorMCPFile) (bool, error) {
+	left, _, err := h.applyOwned(f.doc, nil)
 	if err != nil {
 		return false, err
 	}
-	return len(left) == 0, nil
+	if len(left) != 0 || (f.exists && hasDuplicateKeys(f.raw)) {
+		return false, nil
+	}
+	if len(f.doc) == 0 {
+		return true, nil
+	}
+	programs := map[string]bool{}
+	collectOwnedHookPrograms(f.doc, programs)
+	if len(programs) != 1 {
+		return false, nil
+	}
+	for program := range programs {
+		canonical, _, err := h.applyOwned(map[string]any{}, h.entriesForProgram(program))
+		if err != nil {
+			return false, err
+		}
+		return reflect.DeepEqual(f.doc, canonical), nil
+	}
+	return false, nil
+}
+
+// collectOwnedHookPrograms adds to programs the program part (before " hook --harness ") of every webtile-focus
+// hook command in v.
+func collectOwnedHookPrograms(v any, programs map[string]bool) {
+	switch v := v.(type) {
+	case map[string]any:
+		if isOwnedHandler(v) {
+			command, _ := v["command"].(string)
+			program, _, _ := strings.Cut(command, " hook --harness ")
+			programs[program] = true
+		}
+		for _, item := range v {
+			collectOwnedHookPrograms(item, programs)
+		}
+	case []any:
+		for _, item := range v {
+			collectOwnedHookPrograms(item, programs)
+		}
+	}
 }
 
 // saveHookDoc writes f atomically. When backup is set and f exists, it first creates an exclusive backup of f.raw.
@@ -272,31 +320,29 @@ func writeUniqueBackupFile(base string, data []byte) (string, error) {
 }
 
 func (h jsonHookHarness) entries(command string) ([]hookEntry, error) {
-	pre, err := hookCommand(command, h.name, "pre")
+	program, err := hookProgram(command)
 	if err != nil {
 		return nil, err
 	}
-	post, err := hookCommand(command, h.name, "post")
-	if err != nil {
-		return nil, err
-	}
+	return h.entriesForProgram(program), nil
+}
+
+// entriesForProgram returns the hook entries that setup writes for h when the hook commands run program, the
+// already quoted program part of a hook command.
+func (h jsonHookHarness) entriesForProgram(program string) []hookEntry {
 	out := []hookEntry{
-		{event: "PreToolUse", matcher: h.preMatcher, command: pre, timeout: h.timeout},
-		{event: "PostToolUse", matcher: h.postMatcher, command: post, timeout: h.timeout},
+		{event: "PreToolUse", matcher: h.preMatcher, command: hookCommandFor(program, h.name, "pre"), timeout: h.timeout},
+		{event: "PostToolUse", matcher: h.postMatcher, command: hookCommandFor(program, h.name, "post"), timeout: h.timeout},
 	}
 	if h.preInvokeTimeout > 0 {
-		preInvoke, err := hookCommand(command, h.name, "pre-invoke")
-		if err != nil {
-			return nil, err
-		}
 		out = append(out, hookEntry{
 			event:   "PreInvocation",
-			command: preInvoke,
+			command: hookCommandFor(program, h.name, "pre-invoke"),
 			flat:    true,
 			timeout: h.preInvokeTimeout,
 		})
 	}
-	return out, nil
+	return out
 }
 
 func (r setupRun) manualHookPlan(name string) setupPlan {
@@ -314,15 +360,28 @@ func (r setupRun) manualHookPlan(name string) setupPlan {
 }
 
 func hookCommand(command, harness, phase string) (string, error) {
-	program := command
-	if command != setupBareCommand {
-		quoted, ok := setupQuoteShellArg(command, runtime.GOOS)
-		if !ok {
-			return "", fmt.Errorf("the binary path %q has a double quote, which a hook command cannot quote", command)
-		}
-		program = quoted
+	program, err := hookProgram(command)
+	if err != nil {
+		return "", err
 	}
-	return program + " hook --harness " + harness + " --phase " + phase, nil
+	return hookCommandFor(program, harness, phase), nil
+}
+
+// hookProgram returns command quoted for a hook command line, or command itself when it is the bare binary name.
+func hookProgram(command string) (string, error) {
+	if command == setupBareCommand {
+		return command, nil
+	}
+	quoted, ok := setupQuoteShellArg(command, runtime.GOOS)
+	if !ok {
+		return "", fmt.Errorf("the binary path %q has a double quote, which a hook command cannot quote", command)
+	}
+	return quoted, nil
+}
+
+// hookCommandFor returns the hook command line that runs program, an already quoted program, for harness and phase.
+func hookCommandFor(program, harness, phase string) string {
+	return program + " hook --harness " + harness + " --phase " + phase
 }
 
 func ownedHookCommand(command string) bool {

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/webtile-oss/focus/internal/brand"
@@ -174,24 +175,118 @@ func (f cursorMCPFile) withServer(entry map[string]any) (cursorMCPFile, error) {
 	return f, nil
 }
 
-// ownedOnly reports whether f holds nothing but mcpServers["webtile-focus"], so no user content would be lost by
-// replacing or removing the file. Such a file needs no backup, and removing the entry from it leaves nothing.
+// ownedOnly reports whether f holds exactly what setup writes and nothing else: no key other than mcpServers, no
+// server other than mcpServers["webtile-focus"], and that entry exactly as cursorEntry builds it for its own command.
+// Only then is no user content lost by replacing or removing the file without a backup. A user's edit inside the
+// webtile-focus entry (for example an added env object) is user content, and so is anything that the parsed
+// document cannot show, such as a second object with the same key.
 func (f cursorMCPFile) ownedOnly() (bool, error) {
 	servers, err := f.servers()
 	if err != nil {
 		return false, err
+	}
+	if f.exists && hasDuplicateKeys(f.raw) {
+		return false, nil
 	}
 	for key := range f.doc {
 		if key != "mcpServers" {
 			return false, nil
 		}
 	}
-	for name := range servers {
+	for name, entry := range servers {
 		if name != setupServerName {
+			return false, nil
+		}
+		obj, _ := entry.(map[string]any)
+		command, ok := obj["command"].(string)
+		if !ok || !reflect.DeepEqual(entry, cursorEntry(command)) {
 			return false, nil
 		}
 	}
 	return true, nil
+}
+
+// empty reports whether f.doc holds nothing, or nothing but an empty mcpServers object.
+func (f cursorMCPFile) empty() bool {
+	servers, err := f.servers()
+	if err != nil || len(servers) != 0 {
+		return false
+	}
+	for key := range f.doc {
+		if key != "mcpServers" {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyServerIsOwned reports whether removing mcpServers["webtile-focus"] from f would leave it empty.
+func (f cursorMCPFile) onlyServerIsOwned() bool {
+	servers, err := f.servers()
+	if err != nil {
+		return false
+	}
+	rest := make(map[string]any, len(servers))
+	for name, entry := range servers {
+		if name != setupServerName {
+			rest[name] = entry
+		}
+	}
+	probe := cursorMCPFile{doc: map[string]any{}}
+	for key, value := range f.doc {
+		probe.doc[key] = value
+	}
+	probe.doc["mcpServers"] = rest
+	return probe.empty()
+}
+
+// hasDuplicateKeys reports whether raw, a JSON document that decodeCursorMCP accepted, has an object with the same
+// key twice. The decoder keeps only the last value, so the parsed document would hide the earlier one.
+func hasDuplicateKeys(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(raw, cursorUTF8BOM)))
+	dec.UseNumber()
+	type frame struct {
+		object  bool
+		wantKey bool
+		keys    map[string]bool
+	}
+	var stack []*frame
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return false
+		}
+		if err != nil {
+			// The document decoded before, so this does not happen; report a duplicate to stay on the safe side.
+			return true
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		if key, isKey := tok.(string); isKey && top != nil && top.object && top.wantKey {
+			if top.keys[key] {
+				return true
+			}
+			top.keys[key] = true
+			top.wantKey = false
+			continue
+		}
+		switch tok {
+		case json.Delim('{'):
+			stack = append(stack, &frame{object: true, wantKey: true, keys: map[string]bool{}})
+			continue
+		case json.Delim('['):
+			stack = append(stack, &frame{})
+			continue
+		case json.Delim('}'), json.Delim(']'):
+			stack = stack[:len(stack)-1]
+		}
+		// A value (scalar or closed container) ends; the enclosing object wants its next key.
+		if len(stack) > 0 && stack[len(stack)-1].object {
+			stack[len(stack)-1].wantKey = true
+		}
+	}
 }
 
 // save writes f atomically. When backup is set and f exists, it first creates an exclusive byte-for-byte backup.
