@@ -60,6 +60,9 @@ func TestMCPFallback(t *testing.T) {
 	go func() {
 		done <- executeMCP(ctx, []string{"--socket", socket, "--log-level", "error"}, getenv, inR, outW, &stderr)
 		_ = outW.Close()
+		// Once the server has returned nothing reads its input any more; closing the reader makes a later send fail at once
+		// instead of blocking the test until the package timeout.
+		_ = inR.Close()
 	}()
 
 	reader := bufio.NewReader(outR)
