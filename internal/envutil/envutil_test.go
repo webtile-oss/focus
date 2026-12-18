@@ -52,6 +52,64 @@ func TestCleanLanguageServerEnvStripsServiceCredentials(t *testing.T) {
 	}
 }
 
+func TestCleanLanguageServerEnvStripsCloudAndForgeCredentials(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		entry string
+	}{
+		{name: "aws secret access key", entry: "AWS_SECRET_ACCESS_KEY=secret"},
+		{name: "aws session token", entry: "AWS_SESSION_TOKEN=secret"},
+		{name: "github token", entry: "GITHUB_TOKEN=secret"},
+		{name: "github token lower case", entry: "github_token=secret"},
+		{name: "gh token", entry: "GH_TOKEN=secret"},
+		{name: "gh enterprise token", entry: "GH_ENTERPRISE_TOKEN=secret"},
+		{name: "github enterprise token", entry: "GITHUB_ENTERPRISE_TOKEN=secret"},
+		{name: "gitlab token", entry: "GITLAB_TOKEN=secret"},
+		{name: "ci job token", entry: "CI_JOB_TOKEN=secret"},
+		{name: "bitbucket token", entry: "BITBUCKET_TOKEN=secret"},
+		{name: "azure client secret", entry: "AZURE_CLIENT_SECRET=secret"},
+		{name: "hugging face token", entry: "HF_TOKEN=secret"},
+		{name: "hugging face hub token", entry: "HUGGING_FACE_HUB_TOKEN=secret"},
+		{name: "npm token", entry: "NPM_TOKEN=secret"},
+		{name: "sentry auth token", entry: "SENTRY_AUTH_TOKEN=secret"},
+		{name: "vercel token", entry: "VERCEL_TOKEN=secret"},
+		{name: "netlify auth token", entry: "NETLIFY_AUTH_TOKEN=secret"},
+		{name: "digitalocean access token", entry: "DIGITALOCEAN_ACCESS_TOKEN=secret"},
+		{name: "docker password", entry: "DOCKER_PASSWORD=secret"},
+		{name: "secret access key suffix", entry: "ACME_SECRET_ACCESS_KEY=secret"},
+		{name: "session token suffix", entry: "ACME_SESSION_TOKEN=secret"},
+		{name: "access token suffix", entry: "ACME_ACCESS_TOKEN=secret"},
+		{name: "auth token suffix", entry: "ACME_AUTH_TOKEN=secret"},
+		{name: "client secret suffix", entry: "ACME_CLIENT_SECRET=secret"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := CleanLanguageServerEnv([]string{"PATH=/usr/bin", tt.entry}); !slices.Equal(got, []string{"PATH=/usr/bin"}) {
+				t.Fatalf("CleanLanguageServerEnv() = %v, want %s removed", got, tt.entry)
+			}
+		})
+	}
+}
+
+func TestCleanLanguageServerEnvKeepsNonSecretCloudAndCargoVariables(t *testing.T) {
+	t.Parallel()
+
+	in := []string{
+		"AWS_ACCESS_KEY_ID=AKIAEXAMPLE",
+		"AWS_PROFILE=dev",
+		"AWS_REGION=eu-west-1",
+		"CARGO_REGISTRIES_PRIVATE_TOKEN=keep-for-cargo-registry",
+		"GOPRIVATE=example.com/*",
+	}
+	if got := CleanLanguageServerEnv(in); !slices.Equal(got, in) {
+		t.Fatalf("CleanLanguageServerEnv() = %v, want all %d entries kept", got, len(in))
+	}
+}
+
 func TestCleanChildEnvKeepsServiceCredentials(t *testing.T) {
 	t.Parallel()
 

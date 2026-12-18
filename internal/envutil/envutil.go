@@ -31,10 +31,40 @@ var blockedGitVars = map[string]struct{}{
 }
 
 // namedThirdPartySecrets lists credential variables that do not follow the *_API_KEY naming convention
-// but must never reach a language server child process.
+// but must never reach a language server child process: cloud, forge, package registry and hosting tokens.
+// Plain *_TOKEN is not listed as a suffix because CARGO_REGISTRIES_<NAME>_TOKEN is a registry credential
+// that a Rust language server may need.
 var namedThirdPartySecrets = map[string]struct{}{
-	"HF_TOKEN":               {},
-	"HUGGING_FACE_HUB_TOKEN": {},
+	"AWS_SECRET_ACCESS_KEY":     {},
+	"AWS_SESSION_TOKEN":         {},
+	"GITHUB_TOKEN":              {},
+	"GH_TOKEN":                  {},
+	"GH_ENTERPRISE_TOKEN":       {},
+	"GITHUB_ENTERPRISE_TOKEN":   {},
+	"GITLAB_TOKEN":              {},
+	"CI_JOB_TOKEN":              {},
+	"BITBUCKET_TOKEN":           {},
+	"AZURE_CLIENT_SECRET":       {},
+	"HF_TOKEN":                  {},
+	"HUGGING_FACE_HUB_TOKEN":    {},
+	"NPM_TOKEN":                 {},
+	"SENTRY_AUTH_TOKEN":         {},
+	"VERCEL_TOKEN":              {},
+	"NETLIFY_AUTH_TOKEN":        {},
+	"DIGITALOCEAN_ACCESS_TOKEN": {},
+	"DOCKER_PASSWORD":           {},
+}
+
+// thirdPartySecretSuffixes matches credential variables by name suffix, such as ACME_API_KEY or
+// MYCLOUD_SESSION_TOKEN, for services whose names are not known in advance.
+var thirdPartySecretSuffixes = []string{
+	"_API_KEY",
+	"_API_TOKEN",
+	"_SECRET_ACCESS_KEY",
+	"_SESSION_TOKEN",
+	"_ACCESS_TOKEN",
+	"_AUTH_TOKEN",
+	"_CLIENT_SECRET",
 }
 
 // CleanChildEnv returns a copy of environ with all WEBTILE_* variables removed
@@ -56,8 +86,9 @@ func CleanChildEnv(environ []string) []string {
 }
 
 // CleanLanguageServerEnv returns a copy of environ for a language server child process: all WEBTILE_*
-// variables and every third-party service credential (*_API_KEY, *_API_TOKEN, and a few well-known token
-// variables) are removed case-insensitively. Language servers analyse source code and never need them.
+// variables and every third-party service credential (the suffixes in thirdPartySecretSuffixes and the names
+// in namedThirdPartySecrets) are removed case-insensitively. Language servers analyse source code and never
+// need them.
 func CleanLanguageServerEnv(environ []string) []string {
 	out := make([]string, 0, len(environ))
 	for _, kv := range CleanChildEnv(environ) {
@@ -116,7 +147,12 @@ func isThirdPartySecret(upperKey string) bool {
 	if _, named := namedThirdPartySecrets[upperKey]; named {
 		return true
 	}
-	return strings.HasSuffix(upperKey, "_API_KEY") || strings.HasSuffix(upperKey, "_API_TOKEN")
+	for _, suffix := range thirdPartySecretSuffixes {
+		if strings.HasSuffix(upperKey, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func isBlockedGitVar(upperKey string) bool {
