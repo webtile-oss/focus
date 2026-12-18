@@ -113,7 +113,7 @@ func CleanLanguageServerEnvFor(server string, environ []string) []string {
 		key, _, hasEq := strings.Cut(kv, "=")
 		if hasEq {
 			upper := strings.ToUpper(key)
-			if _, forge := goplsForgeTokens[upper]; !(keepForgeTokens && forge) && isThirdPartySecret(upper) {
+			if _, forge := goplsForgeTokens[upper]; (!keepForgeTokens || !forge) && isThirdPartySecret(upper) {
 				continue
 			}
 		}

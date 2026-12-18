@@ -151,7 +151,7 @@ func TestUndoBacksUpCursorConfigWithDuplicateKeys(t *testing.T) {
 	// setup's parsed view of the file.
 	body := strings.TrimSpace(string(written))
 	user := []byte(`{"mcpServers": {"mine": {"command": "my-server"}}, ` + strings.TrimPrefix(body, "{"))
-	if err := os.WriteFile(mcpPath, user, 0o600); err != nil {
+	if err := os.WriteFile(mcpPath, user, 0o600); err != nil { //nolint:gosec // G703: test fixture in t.TempDir.
 		t.Fatal(err)
 	}
 

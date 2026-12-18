@@ -36,10 +36,16 @@ type updateJSONResult struct {
 }
 
 // updateManagedFailure is the one stdout object of "update --json" when a package manager owns the
-// binary: the jsonFailure fields together with the updateJSONResult fields.
+// binary: the jsonFailure fields together with the updateJSONResult fields that earlier releases printed.
 type updateManagedFailure struct {
-	jsonFailure
-	updateJSONResult
+	Success         bool   `json:"success"`
+	Code            string `json:"code"`
+	Error           string `json:"error"`
+	Current         string `json:"current"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	Updated         bool   `json:"updated"`
+	ManagedBy       string `json:"managedBy"`
+	UpgradeHint     string `json:"upgradeHint"`
 }
 
 // runUpdate implements "webtile-focus update [--check] [--version vX.Y.Z] [--force] [--json]".
@@ -102,8 +108,11 @@ func executeUpdate(
 			// One object only: the failure fields and the managedBy and upgradeHint fields that
 			// earlier releases printed here.
 			_ = writeJSON(stdout, updateManagedFailure{
-				jsonFailure:      jsonFailure{Success: false, Code: string(ferr.CodeInvalidRequest), Error: msg},
-				updateJSONResult: updateJSONResult{Current: current, ManagedBy: manager, UpgradeHint: hint},
+				Code:        string(ferr.CodeInvalidRequest),
+				Error:       msg,
+				Current:     current,
+				ManagedBy:   manager,
+				UpgradeHint: hint,
 			})
 		}
 		_, _ = fmt.Fprintln(stderr, msg)

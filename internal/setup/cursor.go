@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -232,9 +233,9 @@ func (f cursorMCPFile) onlyServerIsOwned() bool {
 			rest[name] = entry
 		}
 	}
-	probe := cursorMCPFile{doc: map[string]any{}}
-	for key, value := range f.doc {
-		probe.doc[key] = value
+	probe := cursorMCPFile{doc: maps.Clone(f.doc)}
+	if probe.doc == nil {
+		probe.doc = map[string]any{}
 	}
 	probe.doc["mcpServers"] = rest
 	return probe.empty()
