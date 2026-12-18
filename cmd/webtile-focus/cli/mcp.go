@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/webtile-oss/focus/internal/brand"
+	"github.com/webtile-oss/focus/internal/daemon"
 	"github.com/webtile-oss/focus/internal/engine"
 	"github.com/webtile-oss/focus/internal/ferr"
 	"github.com/webtile-oss/focus/internal/mcpserver"
@@ -84,7 +85,12 @@ func executeMCP(
 	notifier := newReleaseNotifier(cfg.UpdateCheck, logger)
 	rtExplicit := explicitRuntimeFlags(fs)
 	lazy := newLazyBackend(func(callCtx context.Context) (engine.Backend, func() error, error) {
-		return connectBackend(callCtx, settings, cfg, rtExplicit, logger)
+		b, closeFn, err := connectBackend(callCtx, settings, cfg, rtExplicit, logger)
+		if errors.Is(err, daemon.ErrRuntimeDirUnusable) {
+			_, _ = fmt.Fprintf(stderr, "%s: the shared daemon directory cannot be used (%v); tool calls in this session run in this process instead. Point XDG_RUNTIME_DIR and XDG_CACHE_HOME, or --socket, at a writable private directory to use the shared daemon.\n", brand.BinaryName, err)
+			return newLocalBackend(cfg, logger, false)
+		}
+		return b, closeFn, err
 	})
 	defer func() { _ = lazy.Close() }()
 
