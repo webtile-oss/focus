@@ -169,3 +169,40 @@ func TestSafeGitArgs(t *testing.T) {
 		t.Fatalf("SafeGitArgs() = %v, want %v", got, want)
 	}
 }
+
+// TestCleanLanguageServerEnvForKeepsForgeTokensOnlyForGopls pins the F-20 decision: gopls keeps GITHUB_TOKEN
+// and GH_TOKEN for private-module fetches, and every other server loses them. Other credentials are removed
+// for gopls too.
+func TestCleanLanguageServerEnvForKeepsForgeTokensOnlyForGopls(t *testing.T) {
+	t.Parallel()
+
+	in := []string{
+		"PATH=/usr/bin",
+		"GITHUB_TOKEN=gh-secret",
+		"gh_token=gh-lower",
+		"GITLAB_TOKEN=gl-secret",
+		"AWS_SECRET_ACCESS_KEY=aws-secret",
+		"ACME_API_KEY=acme",
+		"WEBTILE_FOCUS_AUTH_TOKEN=webtile",
+	}
+	tests := []struct {
+		server string
+		want   []string
+	}{
+		{server: "gopls", want: []string{"PATH=/usr/bin", "GITHUB_TOKEN=gh-secret", "gh_token=gh-lower"}},
+		{server: "rust-analyzer", want: []string{"PATH=/usr/bin"}},
+		{server: "tsgo", want: []string{"PATH=/usr/bin"}},
+		{server: "basedpyright-langserver", want: []string{"PATH=/usr/bin"}},
+		{server: "clangd", want: []string{"PATH=/usr/bin"}},
+		{server: "", want: []string{"PATH=/usr/bin"}},
+		{server: "GOPLS", want: []string{"PATH=/usr/bin"}},
+	}
+	for _, tt := range tests {
+		if got := CleanLanguageServerEnvFor(tt.server, in); !slices.Equal(got, tt.want) {
+			t.Errorf("CleanLanguageServerEnvFor(%q) = %v, want %v", tt.server, got, tt.want)
+		}
+	}
+	if got := CleanLanguageServerEnv(in); !slices.Equal(got, []string{"PATH=/usr/bin"}) {
+		t.Errorf("CleanLanguageServerEnv() = %v, want only PATH", got)
+	}
+}

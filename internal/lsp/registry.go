@@ -485,6 +485,13 @@ func CleanChildEnv(environ []string) []string {
 	return envutil.CleanLanguageServerEnv(environ)
 }
 
+// CleanChildEnvFor is CleanChildEnv for the language server named server. gopls keeps GITHUB_TOKEN and
+// GH_TOKEN, which git credential helpers read when the Go toolchain fetches private modules; every other
+// server loses them.
+func CleanChildEnvFor(server string, environ []string) []string {
+	return envutil.CleanLanguageServerEnvFor(server, environ)
+}
+
 func buildResolvedServer(
 	spec ServerSpec,
 	cand CommandCandidate,

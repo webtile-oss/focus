@@ -85,16 +85,37 @@ func CleanChildEnv(environ []string) []string {
 	return out
 }
 
+// goplsName is the name of the Go language server, the only server that keeps goplsForgeTokens.
+const goplsName = "gopls"
+
+// goplsForgeTokens are the forge tokens that gopls keeps: when gopls loads a workspace, the Go toolchain may
+// fetch private modules with git, and git credential helpers such as "gh auth git-credential" read them.
+var goplsForgeTokens = map[string]struct{}{
+	"GITHUB_TOKEN": {},
+	"GH_TOKEN":     {},
+}
+
 // CleanLanguageServerEnv returns a copy of environ for a language server child process: all WEBTILE_*
 // variables and every third-party service credential (the suffixes in thirdPartySecretSuffixes and the names
 // in namedThirdPartySecrets) are removed case-insensitively. Language servers analyse source code and never
 // need them.
 func CleanLanguageServerEnv(environ []string) []string {
+	return CleanLanguageServerEnvFor("", environ)
+}
+
+// CleanLanguageServerEnvFor is CleanLanguageServerEnv for the language server named server, except that
+// gopls (and only gopls) keeps GITHUB_TOKEN and GH_TOKEN, which git needs when the Go toolchain fetches
+// private modules.
+func CleanLanguageServerEnvFor(server string, environ []string) []string {
+	keepForgeTokens := server == goplsName
 	out := make([]string, 0, len(environ))
 	for _, kv := range CleanChildEnv(environ) {
 		key, _, hasEq := strings.Cut(kv, "=")
-		if hasEq && isThirdPartySecret(strings.ToUpper(key)) {
-			continue
+		if hasEq {
+			upper := strings.ToUpper(key)
+			if _, forge := goplsForgeTokens[upper]; !(keepForgeTokens && forge) && isThirdPartySecret(upper) {
+				continue
+			}
 		}
 		out = append(out, kv)
 	}
