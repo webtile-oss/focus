@@ -35,6 +35,13 @@ type updateJSONResult struct {
 	UpgradeHint     string `json:"upgradeHint,omitempty"`
 }
 
+// updateManagedFailure is the one stdout object of "update --json" when a package manager owns the
+// binary: the jsonFailure fields together with the updateJSONResult fields.
+type updateManagedFailure struct {
+	jsonFailure
+	updateJSONResult
+}
+
 // runUpdate implements "webtile-focus update [--check] [--version vX.Y.Z] [--force] [--json]".
 func runUpdate(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), interruptSignals()...)
@@ -90,15 +97,16 @@ func executeUpdate(
 		return reportCommandFailure(stdout, stderr, *asJSON, exitFailure, err)
 	}
 	if manager != "" && !clientCopy.Force {
+		msg := fmt.Sprintf("%s was installed by %s; run: %s (or pass --force)", brand.BinaryName, manager, hint)
 		if *asJSON {
-			_ = writeJSON(stdout, updateJSONResult{
-				Current:     current,
-				ManagedBy:   manager,
-				UpgradeHint: hint,
+			// One object only: the failure fields and the managedBy and upgradeHint fields that
+			// earlier releases printed here.
+			_ = writeJSON(stdout, updateManagedFailure{
+				jsonFailure:      jsonFailure{Success: false, Code: string(ferr.CodeInvalidRequest), Error: msg},
+				updateJSONResult: updateJSONResult{Current: current, ManagedBy: manager, UpgradeHint: hint},
 			})
 		}
-		_, _ = fmt.Fprintf(stderr, "%s was installed by %s; run: %s (or pass --force)\n", brand.BinaryName, manager, hint)
-		writeJSONFailure(stdout, *asJSON, ferr.CodeInvalidRequest, fmt.Sprintf("%s was installed by %s; run: %s (or pass --force)", brand.BinaryName, manager, hint))
+		_, _ = fmt.Fprintln(stderr, msg)
 		return exitFailure
 	}
 

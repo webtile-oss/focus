@@ -17,11 +17,16 @@ type jsonFailure struct {
 }
 
 // reportCommandFailure writes err to stderr as before and returns exit. When asJSON is set it also writes one
-// jsonFailure object to stdout, with the error's code and its message without the code prefix.
+// jsonFailure object to stdout, with the error's code and its message without the code prefix. An error without a
+// code is INVALID_REQUEST when exit is exitUsage and INTERNAL_ERROR otherwise.
 func reportCommandFailure(stdout, stderr io.Writer, asJSON bool, exit int, err error) int {
 	_, _ = fmt.Fprintf(stderr, "%s: %v\n", brand.BinaryName, err)
 	code, ok := ferr.CodeOf(err)
-	if !ok {
+	switch {
+	case ok:
+	case exit == exitUsage:
+		code = ferr.CodeInvalidRequest
+	default:
 		code = ferr.CodeInternal
 	}
 	writeJSONFailure(stdout, asJSON, code, strings.TrimPrefix(err.Error(), string(code)+": "))
