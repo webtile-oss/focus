@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"sync"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // stdinDrainTimeout bounds how long RunStdio waits after stdin EOF for in-flight requests to
@@ -15,6 +18,10 @@ var stdinDrainTimeout = 30 * time.Second
 
 // methodCancelled is the MCP JSON-RPC notification method used by a peer to cancel a request.
 const methodCancelled = "notifications/cancelled"
+
+// errLineTooLarge ends the session when one input line exceeds mcp.DefaultMaxLineLength, the same limit the SDK
+// applied to a frame before the line check existed.
+var errLineTooLarge = errors.New("inbound JSON-RPC frame exceeded the configured maximum line length")
 
 // wireMessage extracts the fields of a JSON-RPC message needed to track in-flight request IDs.
 type wireMessage struct {
@@ -160,42 +167,100 @@ func drainLines(buf []byte, observe func([]byte)) []byte {
 	return buf[:n]
 }
 
-// requestReader wraps stdin to track incoming requests and drain in-flight calls on EOF.
+// requestReader wraps stdin for the SDK. It hands the SDK only complete lines that are JSON the SDK can decode,
+// because the SDK ends the session on its first decode error. Every other line is answered with a JSON-RPC
+// error through reject, and the session continues.
 type requestReader struct {
-	ctx        context.Context //nolint:containedctx // io.Reader.Read has no context parameter; ctx bounds EOF drain wait.
-	in         io.Reader
-	pending    *pendingRequests
-	partial    []byte
-	pendingErr error
+	ctx     context.Context //nolint:containedctx // io.Reader.Read has no context parameter; ctx bounds EOF drain wait.
+	in      io.Reader
+	pending *pendingRequests
+	// reject writes one error frame to stdout. It is responseWriter.writeRejection in RunStdio.
+	reject  func(frame []byte) error
+	partial []byte // bytes of the line that has not ended yet
+	ready   []byte // checked lines, each ending in '\n', not yet returned by Read
+	readErr error  // error from in, or from writing a rejection; returned once ready is empty
 }
 
 func (r *requestReader) Read(p []byte) (int, error) {
-	if r.pendingErr != nil {
-		err := r.pendingErr
-		r.pendingErr = nil
-		r.pending.wait(r.ctx, stdinDrainTimeout)
-		return 0, err
+	if len(p) == 0 {
+		return 0, nil
 	}
+	for len(r.ready) == 0 {
+		if r.readErr != nil {
+			err := r.readErr
+			r.readErr = nil
+			r.pending.wait(r.ctx, stdinDrainTimeout)
+			return 0, err
+		}
+		r.fill(p)
+	}
+	n := copy(p, r.ready)
+	r.ready = r.ready[n:]
+	return n, nil
+}
+
+// fill reads once from in and checks each line that completes. Bytes already checked stay in ready, so a
+// read that fails after complete lines still delivers those lines first.
+func (r *requestReader) fill(p []byte) {
 	n, err := r.in.Read(p)
 	if n > 0 {
 		r.partial = append(r.partial, p[:n]...)
-		r.partial = drainLines(r.partial, r.pending.observeRead)
+		r.partial = drainLines(r.partial, r.accept)
+		if len(r.partial) > mcp.DefaultMaxLineLength {
+			r.partial = nil
+			r.setErr(errLineTooLarge)
+		}
 	}
 	if err != nil {
 		if len(r.partial) > 0 {
-			r.pending.observeRead(r.partial)
+			r.accept(r.partial)
 			r.partial = nil
 		}
-		if n > 0 {
-			r.pendingErr = err
-			return n, nil
-		}
-		r.pending.wait(r.ctx, stdinDrainTimeout)
+		r.setErr(err)
 	}
-	return n, err
+}
+
+// accept checks one complete line. A blank line is skipped. A line that is not JSON, or that the SDK would
+// reject as fatal (sessionFatal), is answered with an error frame and is not passed on. Any other line is
+// tracked as pending and queued for the SDK with its newline.
+func (r *requestReader) accept(raw []byte) {
+	if r.readErr != nil {
+		return
+	}
+	line := bytes.TrimSpace(raw)
+	switch {
+	case len(line) == 0:
+		return
+	case len(line) > mcp.DefaultMaxLineLength:
+		r.setErr(errLineTooLarge)
+		return
+	case !json.Valid(line):
+		r.rejectLine(parseErrorFrame)
+		return
+	case sessionFatal(line):
+		r.rejectLine(invalidRequestFrame(rejectionID(line)))
+		return
+	}
+	r.pending.observeRead(line)
+	r.ready = append(r.ready, line...)
+	r.ready = append(r.ready, '\n')
+}
+
+func (r *requestReader) rejectLine(frame []byte) {
+	if err := r.reject(frame); err != nil {
+		r.setErr(err)
+	}
+}
+
+// setErr records err as the read error unless an earlier one is already recorded.
+func (r *requestReader) setErr(err error) {
+	if r.readErr == nil {
+		r.readErr = err
+	}
 }
 
 // responseWriter wraps stdout and marks request IDs settled only after their response is written.
+// mu serializes whole frames: the SDK's writes and the rejections from requestReader never interleave.
 type responseWriter struct {
 	out     io.Writer
 	pending *pendingRequests
@@ -203,13 +268,24 @@ type responseWriter struct {
 	partial []byte
 }
 
+// Write writes one frame from the SDK. The SDK writes a complete newline-terminated frame per call, so holding
+// mu across the call keeps frames whole.
 func (w *responseWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	n, err := w.out.Write(p)
 	if n > 0 {
-		w.mu.Lock()
 		w.partial = append(w.partial, p[:n]...)
 		w.partial = drainLines(w.partial, w.pending.observeWrite)
-		w.mu.Unlock()
 	}
 	return n, err
+}
+
+// writeRejection writes an error frame that answers a line the SDK never received. Its ID is not observed as
+// settled, because the SDK never tracked it, so a rejection cannot clear a pending request with the same ID.
+func (w *responseWriter) writeRejection(frame []byte) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, err := w.out.Write(frame)
+	return err
 }

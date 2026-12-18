@@ -419,3 +419,156 @@ func TestStreamableHTTPHandlerServesTools(t *testing.T) {
 	}
 	requireMinified(t, textOf(t, result))
 }
+
+// stdioFrame is the subset of a JSON-RPC response or error frame that the stdio tests inspect.
+type stdioFrame struct {
+	ID     json.RawMessage `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// parseStdioFrames decodes every newline-delimited frame written to stdout.
+func parseStdioFrames(t *testing.T, out string) []stdioFrame {
+	t.Helper()
+	var frames []stdioFrame
+	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var frame stdioFrame
+		if err := json.Unmarshal([]byte(line), &frame); err != nil {
+			t.Fatalf("stdout line is not a JSON-RPC frame: %v\n%s", err, line)
+		}
+		frames = append(frames, frame)
+	}
+	return frames
+}
+
+func TestRunStdioSurvivesMalformedLines(t *testing.T) {
+	t.Parallel()
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"0"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"p":"C:\Users"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`,
+		`not json at all`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`,
+	}, "\n") + "\n"
+
+	var out syncBuffer
+	server := NewServerWithLogger(okBackend(), "stdio-test", discardLogger())
+	if err := RunStdio(t.Context(), server, strings.NewReader(input), &out); err != nil {
+		t.Fatalf("RunStdio returned %v at EOF, want nil", err)
+	}
+
+	answered := make(map[string]bool)
+	parseErrors := 0
+	for _, frame := range parseStdioFrames(t, out.String()) {
+		if frame.Error != nil && frame.Error.Code == -32700 {
+			parseErrors++
+			if string(frame.ID) != "null" || frame.Error.Message != "Parse error" {
+				t.Errorf("parse error frame id = %s message = %q, want id null and \"Parse error\"", frame.ID, frame.Error.Message)
+			}
+			continue
+		}
+		if frame.Result != nil {
+			answered[string(frame.ID)] = true
+		}
+	}
+	if parseErrors != 2 {
+		t.Errorf("parse error frames = %d, want 2", parseErrors)
+	}
+	for _, id := range []string{"1", "3", "4"} {
+		if !answered[id] {
+			t.Errorf("request id %s got no result; stdout:\n%s", id, out.String())
+		}
+	}
+}
+
+func TestRunStdioAnswersSessionFatalShapesWithInvalidRequest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		line   string
+		wantID string
+	}{
+		{name: "number", line: `123`, wantID: "null"},
+		{name: "string", line: `"x"`, wantID: "null"},
+		{name: "null", line: `null`, wantID: "null"},
+		{name: "empty object", line: `{}`, wantID: "null"},
+		{name: "version only", line: `{"jsonrpc":"2.0"}`, wantID: "null"},
+		{name: "empty batch", line: `[]`, wantID: "null"},
+		{name: "batch of number", line: `[1]`, wantID: "null"},
+		{name: "wrong version keeps id", line: `{"jsonrpc":"1.0","id":5,"method":"tools/list"}`, wantID: "5"},
+		{name: "numeric method keeps id", line: `{"jsonrpc":"2.0","id":2,"method":5}`, wantID: "2"},
+		{name: "object id", line: `{"jsonrpc":"2.0","id":{},"method":"tools/list"}`, wantID: "null"},
+		{name: "non-object error keeps id", line: `{"jsonrpc":"2.0","id":2,"error":"x"}`, wantID: "2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			input := stdioInitialize + stdioInitialized + tt.line + "\n" + `{"jsonrpc":"2.0","id":3,"method":"tools/list"}` + "\n"
+			var out syncBuffer
+			server := NewServerWithLogger(okBackend(), "stdio-test", discardLogger())
+			if err := RunStdio(t.Context(), server, strings.NewReader(input), &out); err != nil {
+				t.Fatalf("RunStdio returned %v, want nil: the session must survive the line", err)
+			}
+
+			rejected := 0
+			answeredLater := false
+			for _, frame := range parseStdioFrames(t, out.String()) {
+				if frame.Error != nil && frame.Error.Code == -32600 {
+					rejected++
+					if string(frame.ID) != tt.wantID || frame.Error.Message != "Invalid Request" {
+						t.Errorf("invalid request frame id = %s message = %q, want id %s and \"Invalid Request\"", frame.ID, frame.Error.Message, tt.wantID)
+					}
+				}
+				if string(frame.ID) == "3" && frame.Result != nil {
+					answeredLater = true
+				}
+			}
+			if rejected != 1 {
+				t.Errorf("invalid request frames = %d, want 1; stdout:\n%s", rejected, out.String())
+			}
+			if !answeredLater {
+				t.Errorf("request id 3 sent after the bad line got no result; stdout:\n%s", out.String())
+			}
+		})
+	}
+}
+
+func TestRunStdioKeepsLongValidLineWorking(t *testing.T) {
+	t.Parallel()
+
+	long := `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"p":"` + strings.Repeat("a", 2<<20) + `"}}`
+	input := stdioInitialize + stdioInitialized + long + "\n"
+	var out syncBuffer
+	server := NewServerWithLogger(okBackend(), "stdio-test", discardLogger())
+	if err := RunStdio(t.Context(), server, strings.NewReader(input), &out); err != nil {
+		t.Fatalf("RunStdio with a 2 MiB request line: %v", err)
+	}
+	for _, frame := range parseStdioFrames(t, out.String()) {
+		if string(frame.ID) == "3" && frame.Result != nil {
+			return
+		}
+	}
+	t.Fatalf("2 MiB request line got no result; stdout:\n%s", out.String())
+}
+
+func TestRunStdioEndsSessionOnLineOverMaxLength(t *testing.T) {
+	t.Parallel()
+
+	tooLong := `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"p":"` + strings.Repeat("a", mcp.DefaultMaxLineLength) + `"}}`
+	input := stdioInitialize + stdioInitialized + tooLong + "\n"
+	var out syncBuffer
+	server := NewServerWithLogger(okBackend(), "stdio-test", discardLogger())
+	if err := RunStdio(t.Context(), server, strings.NewReader(input), &out); err == nil {
+		t.Fatal("RunStdio with a line over mcp.DefaultMaxLineLength returned nil, want an error as before")
+	}
+}
