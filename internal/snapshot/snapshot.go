@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/webtile-oss/focus/internal/diskpath"
 	"github.com/webtile-oss/focus/internal/envutil"
 )
 
@@ -631,9 +632,14 @@ func normalizeKeyPath(p string) string {
 
 func runGit(ctx context.Context, gitBin, dir string, extraEnv []string, args ...string) ([]byte, error) {
 	safeArgs := envutil.SafeGitArgs(args...)
+
+	processDir, err := diskpath.ProcessDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot start git in %s: %w", dir, err)
+	}
 	//nolint:gosec // G204: gitBin is resolved via exec.LookPath("git") and args are prefixed with defensive -c flags.
 	cmd := exec.CommandContext(ctx, gitBin, safeArgs...)
-	cmd.Dir = dir
+	cmd.Dir = processDir
 	envExtra := make([]string, 0, len(extraEnv)+2)
 	envExtra = append(envExtra, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 	envExtra = append(envExtra, extraEnv...)

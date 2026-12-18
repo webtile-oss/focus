@@ -170,7 +170,11 @@ func StartClient(ctx context.Context, resolved ResolvedServer, workspace string,
 	//nolint:gosec,noctx // G204: resolved.Binary is validated by trust-gated ResolveBinary; long-lived LSP child intentionally outlives startup ctx.
 	cmd := exec.Command(resolved.Binary, resolved.Args...)
 	if absWorkspace != "" {
-		cmd.Dir = absWorkspace
+		dir, err := diskpath.ProcessDir(absWorkspace)
+		if err != nil {
+			return nil, ferr.Wrap(ferr.CodeServerUnavailable, fmt.Sprintf("cannot start %s in %s", resolved.Name, absWorkspace), err)
+		}
+		cmd.Dir = dir
 	}
 	cmd.Env = WithToolchainPath(CleanChildEnv(os.Environ()))
 	cmd.WaitDelay = 2 * time.Second

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/webtile-oss/focus/internal/diskpath"
 	"github.com/webtile-oss/focus/internal/envutil"
 )
 
@@ -174,7 +175,11 @@ func gitCheckIgnore(ctx context.Context, workspace string, relPaths []string) (m
 
 	//nolint:gosec // G204: gitBin comes from exec.LookPath("git") and arguments are fixed defensive constants.
 	cmd := exec.CommandContext(checkCtx, gitBin, envutil.SafeGitArgs("check-ignore", "--stdin", "-z")...)
-	cmd.Dir = workspace
+	processDir, dirErr := diskpath.ProcessDir(workspace)
+	if dirErr != nil {
+		return nil, false
+	}
+	cmd.Dir = processDir
 	cmd.Env = envutil.SanitizeGitEnv(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 
 	var stdinBuf bytes.Buffer
