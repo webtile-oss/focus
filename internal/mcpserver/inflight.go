@@ -209,7 +209,11 @@ func (r *requestReader) fill(p []byte) {
 	n, err := r.in.Read(p)
 	if n > 0 {
 		r.partial = append(r.partial, p[:n]...)
-		r.partial = drainLines(r.partial, r.accept)
+		// Only a read that brings a newline can complete a line. Searching the whole unfinished line on every read
+		// would make a long line cost time quadratic in its length (seconds for a few MiB in small reads).
+		if bytes.IndexByte(p[:n], '\n') >= 0 {
+			r.partial = drainLines(r.partial, r.accept)
+		}
 		if len(r.partial) > mcp.DefaultMaxLineLength {
 			r.partial = nil
 			r.setErr(errLineTooLarge)

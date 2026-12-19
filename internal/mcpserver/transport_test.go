@@ -746,3 +746,46 @@ func TestInitializeResultVersion(t *testing.T) {
 		}
 	}
 }
+
+// smallChunkReader returns data in reads of at most chunk bytes, as a pipe does, and then io.EOF.
+type smallChunkReader struct {
+	data  []byte
+	chunk int
+}
+
+func (r *smallChunkReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := min(len(p), r.chunk, len(r.data))
+	copy(p, r.data[:n])
+	r.data = r.data[n:]
+	return n, nil
+}
+
+// TestRequestReaderScansALongLineOnce feeds a line just under mcp.DefaultMaxLineLength in 128-byte reads. The reader used to
+// search the whole unfinished line for a newline on every read, which took tens of seconds for this input; one scan per
+// read of the new bytes takes milliseconds. The bound is wide so that a loaded machine cannot fail it.
+func TestRequestReaderScansALongLineOnce(t *testing.T) {
+	t.Parallel()
+
+	line := `{"jsonrpc":"2.0","id":7,"method":"ping","params":{"p":"` + strings.Repeat("a", mcp.DefaultMaxLineLength-200) + `"}}`
+	rr := &requestReader{
+		ctx:             t.Context(),
+		in:              &smallChunkReader{data: []byte(line + "\n"), chunk: 128},
+		pending:         newPendingRequests(),
+		reject:          func([]byte) error { return nil },
+		protocolVersion: func() string { return "" },
+	}
+	start := time.Now()
+	got, err := io.ReadAll(io.LimitReader(rr, int64(len(line)+1)))
+	if err != nil {
+		t.Fatalf("read the long line: %v", err)
+	}
+	if string(got) != line+"\n" {
+		t.Fatalf("long line delivered as %d bytes, want %d", len(got), len(line)+1)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("reading a %d-byte line in 128-byte reads took %v, want well under 5s", len(line), elapsed)
+	}
+}
