@@ -1,6 +1,6 @@
 {
   "name": "webtile-focus",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Single-binary LSP code intelligence and native MCP server.",
   "mcpServers": {
     "webtile-focus": {
