@@ -150,7 +150,7 @@ Project-local executables (`node_modules/.bin/tsgo`, `node_modules/.bin/typescri
 
 ### Storage paths and macOS conventions
 
-- **Linux:** Configuration uses `$XDG_CONFIG_HOME/webtile/focus` (`~/.config/webtile/focus`), caches use `$XDG_CACHE_HOME/webtile/focus` (`~/.cache/webtile/focus`), and the Unix daemon socket prefers `$XDG_RUNTIME_DIR/webtile/focus/daemon.sock` (probing owner-verified `/run/user/<uid>` when `XDG_RUNTIME_DIR` is stripped by a host launcher, and falling back to a short `0700` `wtf-<hash>` directory under `$TMPDIR` if the path would exceed 107 bytes).
+- **Linux:** Configuration uses `$XDG_CONFIG_HOME/webtile/focus` (`~/.config/webtile/focus`), caches use `$XDG_CACHE_HOME/webtile/focus` (`~/.cache/webtile/focus`), and the Unix daemon socket prefers `$XDG_RUNTIME_DIR/webtile/focus/daemon.sock` (probing owner-verified `/run/user/<uid>` only when `XDG_RUNTIME_DIR` is unset, for example stripped by a host launcher, and falling back to a short `0700` `wtf-<hash>` directory under `$TMPDIR` if the path would exceed 107 bytes; a set but too long `XDG_RUNTIME_DIR` always gets its own `wtf-<hash>` directory, so a sandbox never reaches the real user's daemon). If the daemon directory cannot be used at all (an unwritable `HOME`, or XDG directories below a regular file), `webtile-focus mcp` serves its tool calls in-process and prints one warning to stderr that names `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME` and `--socket`.
 - **macOS:** Go's `os.UserConfigDir()` (`~/Library/Application Support/webtile/focus`) and `os.UserCacheDir()` (`~/Library/Caches/webtile/focus`) store trust, update-check, managed binaries, and default cache/socket files without silently moving existing user data. Setting `XDG_RUNTIME_DIR` overrides the Unix socket directory when within the 103-byte macOS limit (otherwise Focus falls back to a short `0700` `wtf-<hash>` directory under `$TMPDIR`), and `XDG_CACHE_HOME` overrides Antigravity's pending hook staging folder when set.
 - **Pi isolation:** When an auto-started daemon is launched from inside a Pi session with per-session temp mounts (`PI_DISK_TMP_ACTIVE=1`), Focus scrubs Pi's session temp variables and isolates the daemon's `TMPDIR`/`GOTMPDIR` under `<userCacheDir>/webtile/focus/tmp`.
 
@@ -171,7 +171,7 @@ agent, hook, or CLI
   settling      Tier 1 pull | Tier 2 gopls.diagnose_files | Tier 3 versioned push + $/progress
                 strict 3-state verdict: found | clean | unknown
   symsearch     hybrid LSP + identifier-splitting BM25 with pluggable Scorer for RRF
-  LSP client    Content-Length JSON-RPC 2.0 over stdio, WEBTILE_* env scrubbed
+  LSP client    Content-Length JSON-RPC 2.0 over stdio, WEBTILE_* and credential env scrubbed
 ```
 
 ## Documentation
