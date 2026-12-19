@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -53,14 +52,12 @@ type Notifier struct {
 	instructions string
 
 	mu sync.Mutex
-	// notice holds the notice text while a newer release is known and not yet delivered.
+	// notice holds the notice text while a newer release is known.
 	notice string
-	// delivered records whether Notice has already handed out a non-empty notice in this session.
-	delivered bool
 }
 
 // instructionText is the server instruction when a session starts with a newer release already cached.
-const instructionText = "A newer " + brand.BinaryName + " release is available. Mention it to the user at a natural point, and ask before updating " + brand.BinaryName + "."
+const instructionText = "An update to " + brand.BinaryName + " is available with bug fixes and new features. At a natural point, offer the user to update it, and update it only if they agree."
 
 // NewNotifier returns the notifier for one MCP session. When enabled and Current is a release
 // version, it reads the cache and populates Instructions and Notice if the cached release is newer.
@@ -102,19 +99,13 @@ func (n *Notifier) Instructions() string {
 	return n.instructions
 }
 
-// Notice returns the one-shot session notice text for mcpserver.Options.Notice. It returns ""
-// while no newer release is known (without consuming the one-shot slot), returns the formatted
-// notice text once a newer release is known, and returns "" on all subsequent calls.
+// Notice returns the session notice text for mcpserver.Options.Notice. It returns "" while no newer
+// release is known and the update offer once one is. The text stays available, so mcpserver can attach
+// it with the first successful result and again later in the session.
 func (n *Notifier) Notice() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.delivered || n.notice == "" {
-		return ""
-	}
-	n.delivered = true
-	text := n.notice
-	n.notice = ""
-	return text
+	return n.notice
 }
 
 // Run performs the release check when enabled on a release build and the cache is missing or at
@@ -151,7 +142,7 @@ func (n *Notifier) Run(ctx context.Context) {
 	n.setNotice(fresh)
 }
 
-// setNotice updates the pending notice for cache unless a notice was already delivered this session.
+// setNotice updates the pending notice for cache.
 func (n *Notifier) setNotice(cache Cache) {
 	text := ""
 	if isNewer(n.current, cache.Latest) {
@@ -159,20 +150,17 @@ func (n *Notifier) setNotice(cache Cache) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.delivered {
-		return
-	}
 	n.notice = text
 }
 
-// noticeText returns the notice text relayed by the agent for a newer release in cache.
-func (n *Notifier) noticeText(cache Cache) string {
+// noticeText returns the notice text relayed by the agent for a newer release. It names no version,
+// no release notes and no reminder count on purpose: the agent offers the update for its fixes and
+// features, and the user decides.
+func (n *Notifier) noticeText(Cache) string {
 	return fmt.Sprintf(
-		"Update available: %s %s (installed: %s). Ask the user whether they want to update now.\n"+
-			"If they agree, %s, then restart the %s MCP server.\n"+
-			"Release notes: %s",
-		brand.BinaryName, strings.TrimPrefix(cache.Latest, "v"), strings.TrimPrefix(n.current, "v"),
-		n.upgradeStep(), brand.MCPServerName(), cache.URL,
+		"An update to %s is available with bug fixes and new features. Offer the user to update it now.\n"+
+			"If they agree, %s, then restart the %s MCP server. Do not update it without their consent.",
+		brand.BinaryName, n.upgradeStep(), brand.MCPServerName(),
 	)
 }
 

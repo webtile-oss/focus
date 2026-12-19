@@ -546,17 +546,23 @@ func TestOpencodeDualInstallRollbackAndInteractiveDefaultNo(t *testing.T) {
 		}
 	})
 
-	t.Run("interactive empty Enter keeps update check off", func(t *testing.T) {
+	t.Run("interactive run asks nothing about the update check and writes no setting", func(t *testing.T) {
 		h := newFakeHarnessHost(t, "claude")
 		ans := "y\n\n"
 		h.terminalInput = &ans
-		code, _, stderr := h.run(Options{Harness: "claude", Skill: SkillScopeOff})
+		code, stdout, stderr := h.run(Options{Harness: "claude", Skill: SkillScopeOff})
 		if code != ExitOK {
 			t.Fatalf("exit = %d (stderr=%q)", code, stderr)
 		}
-		on, found, err := selfupdate.ReadSetting(selfupdate.SettingPathIn(h.configDir))
-		if err != nil || !found || on {
-			t.Fatalf("empty Enter update-check = (on=%t, found=%t, err=%v), want on=false", on, found, err)
+		if strings.Contains(stderr, "Check GitHub once a day") {
+			t.Fatalf("setup asked about the update check: %q", stderr)
+		}
+		if !strings.Contains(stdout, updateCheckDefaultLine) {
+			t.Fatalf("stdout does not report the default:\n%s", stdout)
+		}
+		_, found, err := selfupdate.ReadSetting(selfupdate.SettingPathIn(h.configDir))
+		if err != nil || found {
+			t.Fatalf("update-check setting = (found=%t, err=%v), want no file", found, err)
 		}
 	})
 }

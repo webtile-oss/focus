@@ -21,7 +21,7 @@ const EnvVar = "WEBTILE_FOCUS_UPDATE_CHECK"
 const (
 	// SourceFile means the persisted setting file decides.
 	SourceFile = "setting file"
-	// SourceDefault means neither the environment nor the setting file is set, so the check is off.
+	// SourceDefault means neither the environment nor the setting file is set, so the check is on.
 	SourceDefault = "default"
 )
 
@@ -130,7 +130,7 @@ func Resolve(envValue, settingPath string) (UpdateCheckSetting, error) {
 		return UpdateCheckSetting{Source: SourceDefault}, err
 	}
 	if !found {
-		return UpdateCheckSetting{Source: SourceDefault}, nil
+		return UpdateCheckSetting{On: true, Source: SourceDefault}, nil
 	}
 	return UpdateCheckSetting{On: on, Source: SourceFile}, nil
 }

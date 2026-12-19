@@ -11,7 +11,8 @@ package mcpserver
 
 import (
 	"log/slog"
-	"sync/atomic"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -64,7 +65,7 @@ func NewServerWithOptions(backend engine.Backend, version string, opts Options) 
 	if instructions == "" {
 		instructions = DefaultInstructions
 	}
-	notice := &sessionNotice{text: opts.Notice}
+	notice := &sessionNotice{text: opts.Notice, every: NoticeRepeat, now: time.Now}
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:        brand.MCPServerName(),
 		Title:       brand.MCPServerTitle(),
@@ -98,20 +99,40 @@ func NewServerWithOptions(backend engine.Backend, version string, opts Options) 
 	return server
 }
 
-// sessionNotice hands out a one-shot session notice on the first successful tool call.
+// NoticeRepeat is how long a session waits after attaching the notice before it attaches it again.
+// The notice text itself never says how often it comes back. It is a variable so that a test can
+// shorten it.
+var NoticeRepeat = time.Hour
+
+// sessionNotice hands out the session notice: with the first successful tool result, and again with
+// a later one whenever every has passed since it was last given, so an update offer that the user
+// put off comes back.
 type sessionNotice struct {
 	text  func() string
-	given atomic.Bool
+	every time.Duration
+	now   func() time.Time
+
+	mu    sync.Mutex
+	given bool
+	last  time.Time
 }
 
-// take returns the notice text once, or "" when unavailable or already delivered.
+// take returns the notice text for one successful tool result, or "" when there is no text yet or
+// it is not due again.
 func (n *sessionNotice) take() string {
-	if n.text == nil || n.given.Load() {
+	if n.text == nil {
+		return ""
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	now := n.now()
+	if n.given && (n.every <= 0 || now.Sub(n.last) < n.every) {
 		return ""
 	}
 	text := n.text()
-	if text == "" || !n.given.CompareAndSwap(false, true) {
+	if text == "" {
 		return ""
 	}
+	n.given, n.last = true, now
 	return text
 }

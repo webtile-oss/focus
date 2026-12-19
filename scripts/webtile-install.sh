@@ -75,12 +75,12 @@ Install flags:
   --dir <path>             Destination directory (overrides INSTALL_DIR; default: ~/.local/bin)
   --no-setup               Install binaries only; skip "<binary> setup"
   --dry-run                Preview planned install, uninstall, or setup actions without changing files
-  --yes                    Apply setup/uninstall without prompting (D6: leaves update-check off unless --update-check=on)
+  --yes                    Apply setup/uninstall without prompting
   --add-to-path            Add INSTALL_DIR to your shell profile once without prompting
   --no-modify-path         Never edit a shell profile; print the PATH line instead
   --harness <csv>          Limit setup to specific agent harnesses
   --hooks <on|off>         Wire silent agent hooks for products that support them (default: ask interactively, off with --yes)
-  --update-check <on|off>  Explicitly set daily release check preference
+  --update-check <on|off>  Set the daily release check (on by default; it only notifies, never installs)
   --allow-root             Allow install/setup/uninstall as root (also needs ALLOW_ROOT=1)
   -h, --help               Show this help and exit
 
@@ -736,7 +736,6 @@ SHOW_HELP=0
 RUN_SETUP=1
 DRY_RUN=0
 HAS_YES=0
-HAS_UPDATE_CHECK=0
 HOOKS_OPT=""
 ADD_TO_PATH=0
 NO_MODIFY_PATH=0
@@ -840,7 +839,6 @@ while [ "$ARG_COUNT" -gt 0 ]; do
         on | off) ;;
         *) die_usage "--update-check must be on or off (got: $val)" ;;
       esac
-      HAS_UPDATE_CHECK=1
       set -- "$@" "--update-check=$val"
       ;;
     --update-check=*)
@@ -849,7 +847,6 @@ while [ "$ARG_COUNT" -gt 0 ]; do
         on | off) ;;
         *) die_usage "--update-check must be on or off (got: $val)" ;;
       esac
-      HAS_UPDATE_CHECK=1
       set -- "$@" "$arg"
       ;;
     --allow-root)
@@ -1314,26 +1311,11 @@ if [ "$HAS_YES" = 0 ] && tty_available; then
     fi
   fi
 
-  if [ "$HAS_UPDATE_CHECK" = 0 ]; then
-    printf 'Enable opt-in daily release checks for installed Webtile tools? [y/N] ' > /dev/tty
-    uc_ans=""
-    IFS= read -r uc_ans < /dev/tty || uc_ans=n
-    case "$uc_ans" in
-      y | Y | yes | YES | Yes)
-        set -- "$@" --update-check=on
-        ;;
-      *)
-        set -- "$@" --update-check=off
-        ;;
-    esac
-  fi
   set -- "$@" --yes
 fi
 
-# D6: --yes reaches setup as given; without an explicit --update-check, the daily release check stays off.
-if [ "$HAS_YES" = 1 ] && [ "$HAS_UPDATE_CHECK" = 0 ]; then
-  set -- "$@" --update-check=off
-fi
+# The daily release check is on by default and only notifies (owner decision 2026-12-19). The installer neither asks about
+# it nor writes it: only an explicit --update-check reaches setup, so no install leaves an "off" setting nobody chose.
 
 SETUP_FAILURES=0
 FAILED_SETUP_PRODS=""

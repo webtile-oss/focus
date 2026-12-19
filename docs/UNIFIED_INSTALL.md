@@ -27,7 +27,7 @@ irm https://webtile.sh/install.ps1 | iex
 2. The user selects one or more products by number (`1,2`), product ID (`focus`, `scrape,focus`), or `all`.
 3. Each selected release archive is downloaded over HTTPS and verified against its unique SHA-256 entry in `checksums.txt` before extraction.
 4. `PATH` is updated at most once after all selected binaries are installed into `INSTALL_DIR` (`~/.local/bin` on POSIX, `%LOCALAPPDATA%\Programs\webtile` on Windows).
-5. Across the installed products, the installer first runs `<binary> setup --dry-run` for each binary and shows one combined preview. It then asks once to apply setup (`[Y/n]`), once about silent agent hooks when a selected product supports `--hooks` (`[y/N]`), and once about the opt-in daily release check (`[y/N]`, off by default). It then runs `<binary> setup --yes --update-check=<on|off>`, adding `--hooks=<on|off>` only for products whose `setup --help` advertises `--hooks`.
+5. Across the installed products, the installer first runs `<binary> setup --dry-run` for each binary and shows one combined preview. It then asks once to apply setup (`[Y/n]`), once about silent agent hooks when a selected product supports `--hooks` (`[y/N]`). It then runs `<binary> setup --yes` (adding `--update-check=<on|off>` only when it was given) and `--hooks=<on|off>` only for products whose `setup --help` advertises `--hooks`.
 
 ---
 
@@ -81,11 +81,11 @@ Environment variables (`PRODUCTS`, `NO_SETUP`, `INSTALL_DIR`, `VERSION`, `VERSIO
 | `--dir <path>` | Destination directory for all binaries (overrides `INSTALL_DIR`; default `~/.local/bin`). |
 | `--no-setup` | Installs binaries only; skips `<binary> setup`. Same as `NO_SETUP=1`. |
 | `--dry-run` | Previews the install, uninstall, or setup plan without changing files. |
-| `--yes` | Applies setup or uninstall without prompting. Leaves the daily release check off unless `--update-check=on` is also given. |
+| `--yes` | Applies setup or uninstall without prompting. |
 | `--add-to-path` / `--no-modify-path` | Appends `INSTALL_DIR` to the login shell profile once, or prints the PATH line instead. |
 | `--harness <csv>` | Limits setup to the named agent harnesses. Forwarded to each `<binary> setup`. |
 | `--hooks <on\|off>` | Forwards `--hooks=<on\|off>` only to products whose `setup --help` advertises `--hooks`; other products are skipped. |
-| `--update-check <on\|off>` | Explicitly sets the daily release check preference. Forwarded to each `<binary> setup`. |
+| `--update-check <on\|off>` | Sets the daily release check, which is on by default and only notifies (the agent offers an update; nothing is installed without the user's consent). Forwarded to each `<binary> setup`; without it the installer writes no setting. |
 | `--allow-root` | Allows install, setup, and uninstall as root. Also requires `ALLOW_ROOT=1`. |
 
 PowerShell (`webtile-install.ps1`) accepts `-List`, `-Products`, `-All`, `-Uninstall`, `-Dir`, `-NoSetup`, `-Yes`, `-Harness`, `-Hooks`, `-UpdateCheck`, `-DryRun`, `-AllowRoot`, and `-NoModifyPath`, plus `-InstallDir`, `-BaseUrl`, `-Version`, and `-Force`. It has no `-AddToPath` switch.

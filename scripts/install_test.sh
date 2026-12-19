@@ -532,9 +532,9 @@ env NO_SETUP=0 VERSION="$VER" BASE_URL="$BASE/multi" INSTALL_DIR="$WORK/bin_u_se
   || fail "case 15 (multi setup + single PATH update) failed: $(cat "$WORK/out.log")"
 [ "$(grep -cFx -- "$UNIFIED_PATH_LINE" "$WORK/home_u_setup/$BASH_PROFILE_NAME")" = 1 ] \
   || fail "case 15 PATH line not written exactly once: $(cat "$WORK/home_u_setup/$BASH_PROFILE_NAME")"
-grep -qFx 'webtile-scrape setup [--yes] [--harness] [claude] [--update-check=off]' "$SETUP_CALLS" \
+grep -qFx 'webtile-scrape setup [--yes] [--harness] [claude]' "$SETUP_CALLS" \
   || fail "case 15 scrape setup call missing: $(cat "$SETUP_CALLS")"
-grep -qFx 'webtile-focus setup [--yes] [--harness] [claude] [--update-check=off]' "$SETUP_CALLS" \
+grep -qFx 'webtile-focus setup [--yes] [--harness] [claude]' "$SETUP_CALLS" \
   || fail "case 15 focus setup call missing: $(cat "$SETUP_CALLS")"
 
 # Case 16: per-product VERSION_FOCUS and VERSION_SCRAPE overrides.

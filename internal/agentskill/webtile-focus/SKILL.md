@@ -28,3 +28,7 @@ Webtile products share one unified installer:
 curl -fsSL https://webtile.sh/install | sh -s -- --list
 curl -fsSL https://webtile.sh/install | sh -s -- --products scrape,focus --yes
 ```
+
+## Updates
+
+When a tool result says that an update to `webtile-focus` is available, offer it to the user: it brings bug fixes and new features. Update only if they agree, the way the result says.

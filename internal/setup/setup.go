@@ -466,7 +466,6 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 	failures := countSetupState(plans, setupFailed)
 	ucPlan := planUpdateCheck(env, updateCheckRequest{
 		value: opts.UpdateCheck,
-		yes:   opts.Yes,
 		undo:  opts.Undo,
 		dry:   opts.DryRun,
 	}, stdout)
@@ -511,17 +510,6 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 
 	if changes == 0 {
 		switch ucPlan.action {
-		case updateCheckAsk:
-			tty, err := env.openTerminal()
-			if err != nil {
-				_, _ = fmt.Fprintln(stdout, updateCheckNoTerminalLine)
-				_, _ = fmt.Fprintln(stdout, "nothing to change")
-			} else {
-				defer func() { _ = tty.Close() }()
-				if askAndWriteUpdateCheck(ucPlan, bufio.NewReader(tty), stdout, stderr) {
-					failures++
-				}
-			}
 		case updateCheckDone, updateCheckRemove, updateCheckUnknown:
 			if !ucPlan.written {
 				_, _ = fmt.Fprintln(stdout, "nothing to change")
@@ -532,13 +520,9 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 		return finishSetup(stdout, plans, false, failures)
 	}
 
-	var ttyReader *bufio.Reader
 	if !opts.Yes {
 		tty, err := env.openTerminal()
 		if err != nil {
-			if ucPlan.action == updateCheckAsk {
-				_, _ = fmt.Fprintln(stdout, updateCheckNoTerminalLine)
-			}
 			hint := setupNoTerminalHint(command, false, opts.Harness, skillScope, env.goos())
 			if ucPlan.written {
 				_, _ = fmt.Fprintf(stdout, "No terminal to answer on, so no tools were changed. %s\n", hint)
@@ -548,8 +532,7 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 			return setupExit(failures)
 		}
 		defer func() { _ = tty.Close() }()
-		ttyReader = bufio.NewReader(tty)
-		if !askSetupReader(stderr, ttyReader, "Add "+setupServerName+" to these tools?") {
+		if !askSetupReader(stderr, bufio.NewReader(tty), "Add "+setupServerName+" to these tools?") {
 			if ucPlan.written {
 				_, _ = fmt.Fprintln(stdout, "No tools were changed.")
 			} else {
@@ -560,11 +543,6 @@ func Run(ctx context.Context, opts Options, env Env, stdout, stderr io.Writer) i
 	}
 
 	failures += applySetupPlans(ctx, plans, false, stdout, stderr)
-	if ucPlan.action == updateCheckAsk {
-		if askAndWriteUpdateCheck(ucPlan, ttyReader, stdout, stderr) {
-			failures++
-		}
-	}
 	return finishSetup(stdout, plans, false, failures)
 }
 
@@ -1428,22 +1406,6 @@ func askSetupReader(stderr io.Writer, r *bufio.Reader, question string) bool {
 	}
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "", "y", "yes":
-		return true
-	default:
-		return false
-	}
-}
-
-// askYesNoDefaultNo writes question on stderr and reads one answer line from r. Only "y" or "yes"
-// returns true; empty, "n", or EOF returns false.
-func askYesNoDefaultNo(stderr io.Writer, r *bufio.Reader, question string) bool {
-	_, _ = fmt.Fprintf(stderr, "%s [y/N] ", question)
-	line, err := r.ReadString('\n')
-	if err != nil && line == "" {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
 		return true
 	default:
 		return false

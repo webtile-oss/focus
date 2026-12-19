@@ -684,8 +684,8 @@ func TestUpdateCheckSettingResolveWriteRemove(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve default: %v", err)
 	}
-	if st.On || st.Source != SourceDefault {
-		t.Fatalf("default state = %+v, want {On:false Source:default}", st)
+	if !st.On || st.Source != SourceDefault {
+		t.Fatalf("default state = %+v, want {On:true Source:default}", st)
 	}
 
 	// Write true, verify file permissions & exact bytes.
@@ -869,7 +869,7 @@ func TestNotifierDisabledDevCachedAndFresh(t *testing.T) {
 		}
 	})
 
-	t.Run("fresh cache sets instructions and one-shot notice without network", func(t *testing.T) {
+	t.Run("fresh cache sets instructions and notice without network", func(t *testing.T) {
 		requests.Store(0)
 		cachePath := CachePathIn(t.TempDir())
 		if err := WriteCache(cachePath, Cache{
@@ -895,18 +895,18 @@ func TestNotifierDisabledDevCachedAndFresh(t *testing.T) {
 			t.Fatalf("fresh cache made %d requests, want 0", requests.Load())
 		}
 		first := n.Notice()
-		if !strings.Contains(first, "Update available: webtile-focus 1.4.0 (installed: 1.0.0)") {
+		if !strings.Contains(first, "An update to webtile-focus is available with bug fixes and new features.") || strings.ContainsAny(first, "0123456789") {
 			t.Fatalf("unexpected notice: %q", first)
 		}
 		if !strings.Contains(first, "run `webtile-focus update`") {
 			t.Fatalf("missing standalone update hint: %q", first)
 		}
-		if second := n.Notice(); second != "" {
-			t.Fatalf("second Notice() = %q, want empty (one-shot)", second)
+		if second := n.Notice(); second != first {
+			t.Fatalf("second Notice() = %q, want the same offer: mcpserver decides when to repeat it", second)
 		}
 	})
 
-	t.Run("missing cache fetches fresh release and delivers notice once", func(t *testing.T) {
+	t.Run("missing cache fetches fresh release and delivers the notice", func(t *testing.T) {
 		requests.Store(0)
 		cachePath := CachePathIn(t.TempDir())
 		brewExe := filepath.Join(t.TempDir(), "Cellar", "webtile-focus", "1.0.0", "bin", "webtile-focus")
@@ -921,7 +921,7 @@ func TestNotifierDisabledDevCachedAndFresh(t *testing.T) {
 		if n.Instructions() != "" {
 			t.Fatalf("Instructions before Run = %q, want empty", n.Instructions())
 		}
-		// Calling Notice before Run finishes returns "" without consuming the one-shot slot.
+		// Calling Notice before Run finishes returns "".
 		if pre := n.Notice(); pre != "" {
 			t.Fatalf("Notice before Run = %q, want empty", pre)
 		}
@@ -930,14 +930,14 @@ func TestNotifierDisabledDevCachedAndFresh(t *testing.T) {
 			t.Fatalf("requests = %d, want 1", requests.Load())
 		}
 		got := n.Notice()
-		if !strings.Contains(got, "Update available: webtile-focus 1.5.0 (installed: 1.0.0)") {
+		if !strings.Contains(got, "An update to webtile-focus is available with bug fixes and new features.") {
 			t.Fatalf("notice after Run = %q", got)
 		}
 		if !strings.Contains(got, "run `brew upgrade webtile-focus`") {
 			t.Fatalf("expected homebrew hint in notice: %q", got)
 		}
-		if again := n.Notice(); again != "" {
-			t.Fatalf("second Notice() = %q, want empty", again)
+		if again := n.Notice(); again != got {
+			t.Fatalf("second Notice() = %q, want the same offer", again)
 		}
 
 		cached, found, err := ReadCache(cachePath)

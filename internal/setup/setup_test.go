@@ -947,7 +947,7 @@ func TestInteractivePromptAndUpdateCheckFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("interactive yes adds tool and answers update-check question", func(t *testing.T) {
+	t.Run("interactive yes adds tool and leaves the update check on by default", func(t *testing.T) {
 		h := newFakeHarnessHost(t, "claude")
 		ans := "y\nn\n"
 		h.terminalInput = &ans
@@ -958,9 +958,9 @@ func TestInteractivePromptAndUpdateCheckFlags(t *testing.T) {
 		if !h.registered["claude"] {
 			t.Fatal("expected claude registered after answering y")
 		}
-		on, found, err := selfupdate.ReadSetting(selfupdate.SettingPathIn(h.configDir))
-		if err != nil || !found || on {
-			t.Fatalf("update-check after n = (on=%t, found=%t, err=%v), want on=false", on, found, err)
+		_, found, err := selfupdate.ReadSetting(selfupdate.SettingPathIn(h.configDir))
+		if err != nil || found {
+			t.Fatalf("update-check setting = (found=%t, err=%v), want no file", found, err)
 		}
 	})
 

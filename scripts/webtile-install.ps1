@@ -1101,21 +1101,10 @@ param(
                         }
                     }
                 }
-                if ([string]::IsNullOrEmpty($Opts.UpdateCheck)) {
-                    $ucAns = Read-Host 'Enable opt-in daily release checks? [y/N]'
-                    if ($ucAns -in @('y', 'Y', 'yes', 'YES', 'Yes')) {
-                        $setupArgs += '--update-check=on'
-                    }
-                    else {
-                        $setupArgs += '--update-check=off'
-                    }
-                }
                 $setupArgs += '--yes'
             }
             elseif ($yesFlag) {
-                if ([string]::IsNullOrEmpty($Opts.UpdateCheck)) {
-                    $setupArgs += '--update-check=off'
-                }
+                # The daily release check is on by default and only notifies; only an explicit -UpdateCheck reaches setup.
                 $setupArgs += '--yes'
             }
 

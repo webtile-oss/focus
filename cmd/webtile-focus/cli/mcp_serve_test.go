@@ -252,7 +252,7 @@ func TestMCPNotifierAttachesOneShotNoticeWithoutNetwork(t *testing.T) {
 	if !ok {
 		t.Fatalf("initialize missing instructions string: %+v", initResult)
 	}
-	if !strings.Contains(instr, "newer webtile-focus release") || !strings.Contains(instr, "Webtile Focus") {
+	if !strings.Contains(instr, "An update to webtile-focus is available") || !strings.Contains(instr, "Webtile Focus") {
 		t.Errorf("instructions = %q, want both Focus default instructions and update notice", instr)
 	}
 
@@ -285,11 +285,11 @@ func TestMCPNotifierAttachesOneShotNoticeWithoutNetwork(t *testing.T) {
 	if !ok {
 		t.Fatalf("notice content item missing text string: %+v", noticeItem)
 	}
-	if !strings.Contains(noticeText, "Update available: webtile-focus 0.2.0") {
+	if !strings.Contains(noticeText, "An update to webtile-focus is available with bug fixes and new features.") {
 		t.Errorf("unexpected notice text: %q", noticeText)
 	}
 
-	// Second tool call must NOT repeat the notice.
+	// Second tool call within mcpserver.NoticeRepeat must NOT repeat the notice.
 	send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      3,
