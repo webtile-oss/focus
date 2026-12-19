@@ -696,7 +696,7 @@ func TestUpdateCheckSettingResolveWriteRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(raw) != "{\"enabled\":true}\n" {
+	if string(raw) != "{\"enabled\":true,\"version\":2}\n" {
 		t.Fatalf("file content = %q", string(raw))
 	}
 	if runtime.GOOS != "windows" {
@@ -727,7 +727,7 @@ func TestUpdateCheckSettingResolveWriteRemove(t *testing.T) {
 	}
 
 	// Corrupt setting files are rejected.
-	for _, bad := range []string{`{}`, `{"enabled":null}`, `{"enabled":true,"extra":1}`, `{"enabled":true}{}`, `not-json`} {
+	for _, bad := range []string{`{}`, `{"enabled":null}`, `{"enabled":true,"extra":1}`, `{"enabled":true,"version":2}{}`, `not-json`} {
 		if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -116,6 +116,8 @@ Core packages under `internal/`:
 | Workspace trust store path | `WEBTILE_FOCUS_TRUST_FILE` | `<userConfigDir>/webtile/focus/trust.json` |
 | Daily release check (notify only) | `WEBTILE_FOCUS_UPDATE_CHECK` | unset (on by default; `off`, or `setup --update-check=off`, turns it off) |
 
+One-time reset in 0.1.5: installers before 0.1.5 wrote an "off" setting for every user, so an "off" saved without the 0.1.5 version marker is ignored once and the default (on) applies; an "off" saved again with `setup --update-check=off` (0.1.5 or later) is honored.
+
 ---
 
 ## 4. Tiered LSP Settling Matrix
